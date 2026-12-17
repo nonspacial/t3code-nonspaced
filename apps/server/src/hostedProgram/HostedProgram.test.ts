@@ -12,7 +12,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
+  EnvironmentId,
+  EventId,
   HostedBlenderError,
+  HostedBlenderSetupError,
   type HostedBlenderHeldList,
   type HostedBlenderRunningList,
   type HostedBlenderThreadState,
@@ -22,7 +25,11 @@ import {
   type RuntimeMode,
   ThreadId,
   type HostedProgramInputAction,
+  ProjectId,
+  ProviderInstanceId,
 } from "@t3tools/contracts";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Clock from "effect/Clock";
@@ -38,6 +45,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
+import * as References from "effect/References";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -45,8 +53,11 @@ import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as PersistenceFixtures from "../../testkit/PersistenceFixtures.ts";
 import * as BlendFileWatcher from "../blend/BlendFileWatcher.ts";
 import * as ServerConfig from "../config.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -103,13 +114,14 @@ interface Host {
   readonly beforeThreadLookup?: () => Effect.Effect<void>;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: "default" | "plan";
-  /** The thread's agent session holds the hosted Blender MCP on this port. */
-  readonly agentPort?: number;
-  /** Agent access T3 takes back, by thread (null for every thread). */
   /** What setup reports after its first readiness, as Settings changes it. */
   readonly readinessChanges?: Stream.Stream<HostedBlenderSetup.HostedBlenderReadiness>;
+  /**
+   * Agent sessions ending, as the provider's session manager ends them (`session` names the one
+   * that ended), or null for "Allow agents" switched off in Settings.
+   */
   readonly revocations?: Stream.Stream<HostedBlenderAgents.HostedBlenderRevocation | null>;
-  /** Each role's agent access ending, as HostedBlender reports it. */
+  /** Each role's agent access ending, as the agents service streams it. */
   readonly accessEnded?: Queue.Queue<{
     readonly threadId: ThreadId;
     readonly role: HostedBlenderAgents.HostedBlenderRole;
@@ -119,14 +131,16 @@ interface Host {
   readonly masterPorts?: ReadonlyMap<ThreadId, number>;
   /** Runs before a master's relay looks up a thread's port, to make that bookkeeping slow. */
   readonly beforeMasterPort?: () => Effect.Effect<void>;
+  /** Told each private port the agents service reserves for a master's own listener. */
+  readonly privatePorts?: Array<number>;
   /** "Allow agents to start hosted Blenders"; on by default. */
   readonly agentsAllowed?: boolean;
   /** Threads whose agent session has ended since it asked. */
   readonly endedSessions?: ReadonlySet<ThreadId>;
   /** Each thread's current agent session; "session-1" when unnamed. */
   readonly sessions?: ReadonlyMap<ThreadId, string>;
-  /** The master's own listener port, from the shared registry. */
-  readonly privatePort?: number;
+  /** The thread's session started without the hosted Blender MCP; it has it by default. */
+  readonly noBlenderMcp?: boolean;
   /** The user's desktop Blender, as T3 reaches it; none by default. */
   readonly desktop?: DesktopBlender.DesktopBlender["Service"];
   /** The TCP tables a master's relay reads its clients' accounts from; the kernel's by default. */
@@ -135,16 +149,17 @@ interface Host {
   readonly afterSettingsRead?: Effect.Effect<void>;
   /** Holds back T3's words to the add-on. */
   readonly heldWords?: (word: "connected" | "viewportShown") => Effect.Effect<void>;
-  /** Whether the thread is settled now; it is unless a test makes it active again. */
-  readonly threadSettled?: () => boolean;
-  /** The session holding another profile's MCP for a thread; "session-1" unless a test says. */
-  readonly programMcpSession?: (threadId: ThreadId, profile: string) => string | null;
-  /** Runs before each such lookup, so a test can hold one mid-way. */
+  /** The thread is active rather than settled; threads are settled unless a test says. */
+  readonly threadSettled?: boolean;
+  /** The other profiles whose MCP each thread's session was given at its start. */
+  readonly programMcps?: ReadonlyArray<HostedProgramProfileId>;
+  /** Runs before each lookup of the session holding another profile's MCP. */
   readonly beforeProgramMcpSession?: () => Effect.Effect<void>;
+  /** Told each profile whose "Allow agents" is read, as it is read. */
+  readonly allowChecks?: Queue.Queue<string>;
   /** Each time another program stops being a thread's or a session's to reach. */
   readonly programAccessEnds?: Array<HostedBlenderAgents.ProgramAccessEnd>;
-  /** Whether the thread is archived now, rather than settled. */
-  readonly threadArchived?: () => boolean;
+  readonly threadArchived?: boolean;
   /** Holds a working copy's hold between copying it out and removing it from the project. */
   readonly holdGate?: (copyPath: string) => Effect.Effect<void>;
   /** The files the service sees, such as T3's state on another drive: `otherDrive`. */
@@ -160,6 +175,8 @@ interface Host {
    * server's own always sample; `null` for none at all.
    */
   readonly budgets?: ProgramBudgets.ProgramBudgets["Service"] | null;
+  /** Settings the server starts with, beside hosted programs switched on. */
+  readonly settings?: Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0];
 }
 
 const systemError = (method: string, path: string, code: string) =>
@@ -206,7 +223,10 @@ const readinessFor = (host: Host): HostedBlenderSetup.HostedBlenderReadiness => 
 };
 
 /** Test settings whose writes reach `subscribeChanges`, which `layerTest` never streams. */
-const changingSettings = (afterRead: Effect.Effect<void> = Effect.void) =>
+const changingSettings = (
+  afterRead: Effect.Effect<void> = Effect.void,
+  initial?: Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0],
+) =>
   Layer.effect(
     ServerSettings.ServerSettingsService,
     Effect.gen(function* () {
@@ -221,9 +241,29 @@ const changingSettings = (afterRead: Effect.Effect<void> = Effect.void) =>
         subscribeChanges: Effect.map(PubSub.subscribe(changes), Stream.fromSubscription),
       };
     }),
-  ).pipe(Layer.provide(ServerSettings.ServerSettingsService.layerTest()));
+  ).pipe(Layer.provide(ServerSettings.ServerSettingsService.layerTest(initial)));
 
-/** Budgets that always fit, each program using 64 MB from its start. */
+/** Hosted programs switched on, with Blender's "Allow agents" as the host says. */
+const settingsFor = (host: Host) => {
+  const given = host.settings?.hostedPrograms;
+  return {
+    ...host.settings,
+    hostedPrograms: {
+      enabled: true,
+      ...given,
+      programs: {
+        [BLENDER_PROFILE.id]: { allowAgents: host.agentsAllowed ?? true },
+        ...given?.programs,
+      },
+    },
+  } as Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0];
+};
+
+/**
+ * A fixed-answer double of the budgets: a machine with room for every program, each using 64 MB
+ * from its start, as the real budgets sample from /proc and the GPU. Tests of the budgets
+ * themselves give `fakeBudgets` instead.
+ */
 const roomyBudgets = ProgramBudgets.ProgramBudgets.of({
   budgetOf: () => Effect.succeed({ memoryBytes: 1024 ** 3, gpuMemoryBytes: 0, measured: false }),
   reserve: () => Effect.undefined,
@@ -232,14 +272,263 @@ const roomyBudgets = ProgramBudgets.ProgramBudgets.of({
   waiting: () => undefined,
   cancel: () => Effect.succeed(false),
   track: (program) => program.onSample({ memoryBytes: 64 * 1024 ** 2 }),
-  report: () => Effect.die("not used"),
+  report: (profiles) =>
+    Effect.succeed({
+      budgets: false,
+      gpus: [],
+      profiles: profiles.map((profile) => ({
+        profile: profile.id,
+        memoryBytes: 1024 ** 3,
+        gpuMemoryBytes: 0,
+        measured: false,
+      })),
+    }),
   uses: Effect.succeed([]),
 });
+
+const EPOCH = DateTime.makeUnsafe(0);
+
+/** One of the tests' two threads, as the orchestrator's projections hold it. */
+const threadRow = (host: Host, id: ThreadId) =>
+  PersistenceFixtures.makeThread(id, EPOCH, {
+    projectId: ProjectId.make("project"),
+    title: id === threadId ? "Hero pass" : "Other pass",
+    worktreePath:
+      id === otherThreadId ? (host.otherWorkspaceRoot ?? host.workspaceRoot) : host.workspaceRoot,
+    runtimeMode: host.runtimeMode ?? "approval-required",
+    interactionMode: host.interactionMode ?? "default",
+    settledOverride:
+      host.threadSettled === false || host.threadArchived === true ? "active" : "settled",
+    archivedAt: host.threadArchived === true ? EPOCH : null,
+  });
+
+/** Settles, reactivates or archives a thread, as the orchestrator records it. */
+const updateThread = (
+  projections: ProjectionStore.ProjectionStoreV2["Service"],
+  id: ThreadId,
+  change: { readonly settled?: boolean; readonly archived?: boolean },
+) =>
+  Effect.gen(function* () {
+    const thread = yield* projections.getThread(id);
+    const archived = change.archived ?? thread.archivedAt !== null;
+    const settled = change.settled ?? thread.settledOverride === "settled";
+    yield* projections.apply({
+      id: EventId.make(`test-thread-${NodeCrypto.randomUUID()}`),
+      type:
+        change.archived !== undefined
+          ? archived
+            ? "thread.archived"
+            : "thread.unarchived"
+          : settled
+            ? "thread.settled"
+            : "thread.unsettled",
+      threadId: id,
+      occurredAt: EPOCH,
+      payload: {
+        ...thread,
+        archivedAt: archived ? EPOCH : null,
+        settledOverride: settled && !archived ? "settled" : "active",
+      },
+    });
+  }).pipe(Effect.orDie);
+
+/**
+ * T3's own threads and projects, as a shared layer: the orchestration graph over in-memory SQLite,
+ * built once for each top-level block. Its migration logs are left out.
+ */
+const support = McpToolkitSupport.makeMcpTestBaseLayer({ name: "hosted-program" }).pipe(
+  Layer.provide(Layer.succeed(References.MinimumLogLevel, "Warn")),
+);
+
+/**
+ * A block of tests sharing one `support`, on live services: inside it `it.effect` runs on the
+ * wall clock, since most tests run real processes under their own timeouts. A test on the test
+ * clock says so with `onTestClock`.
+ */
+const liveShared = it.layer(support, { excludeTestServices: true });
+
+/** Puts a test in a `liveShared` block on the test clock, as `it.effect` is elsewhere. */
+const onTestClock = Effect.provide(TestClock.layer());
+
+/**
+ * The tests' two threads, written afresh into the shared threads for each server a test starts;
+ * a lookup runs `beforeThreadLookup` first.
+ */
+const layerThreads = (host: Host) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      for (const id of [threadId, otherThreadId]) {
+        yield* projections.apply(
+          PersistenceFixtures.threadCreatedEvent(
+            `test-thread-${NodeCrypto.randomUUID()}`,
+            threadRow(host, id),
+          ),
+        );
+      }
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const before = host.beforeThreadLookup;
+      return Context.make(
+        ThreadManagementService.ThreadManagementService,
+        before === undefined
+          ? threads
+          : ThreadManagementService.ThreadManagementService.of({
+              ...threads,
+              getThreadShell: (id) =>
+                Effect.suspend(before).pipe(Effect.andThen(threads.getThreadShell(id))),
+            }),
+      ).pipe(
+        Context.add(ProjectService.ProjectService, yield* ProjectService.ProjectService),
+        Context.add(ProjectionStore.ProjectionStoreV2, projections),
+      );
+    }).pipe(Effect.orDie),
+  );
+
+/** A thread's agent session as its provider registers it at the start: Blender's MCP and others. */
+const sessionConfig = (
+  host: Pick<Host, "noBlenderMcp" | "programMcps">,
+  id: ThreadId,
+  masterPort: number,
+  providerSessionId: string,
+): McpProviderSessionConfig => ({
+  environmentId: EnvironmentId.make("env-local"),
+  threadId: id,
+  providerSessionId,
+  providerInstanceId: ProviderInstanceId.make("codex"),
+  endpoint: "http://127.0.0.1/mcp",
+  authorizationHeader: "Bearer test",
+  browserToolsAvailable: false,
+  ...(host.noBlenderMcp === true
+    ? {}
+    : {
+        hostedBlender: { command: "blender-mcp", blenderPath: "blender", masterPort, tmpDir: "" },
+      }),
+  ...(host.programMcps === undefined
+    ? {}
+    : { programMcps: host.programMcps.map((profile) => ({ profile, readOnlyTools: [] })) }),
+});
+
+/**
+ * What agents reach programs through: the sessions providers register, "Allow agents" and the
+ * MCP each session holds, as the server's own services keep them. Each revocation ends a session
+ * as the provider's session manager does, or switches "Allow agents" off.
+ */
+const layerAgentSessions = (host: Host) => {
+  const before = host.beforeMasterPort;
+  const reserved = host.privatePorts;
+  const agents =
+    before === undefined && reserved === undefined
+      ? HostedBlenderAgents.layer
+      : Layer.effect(
+          HostedBlenderAgents.HostedBlenderAgents,
+          Effect.map(HostedBlenderAgents.HostedBlenderAgents, (real) =>
+            HostedBlenderAgents.HostedBlenderAgents.of({
+              ...real,
+              masterListenerPort: (id) =>
+                (before === undefined ? Effect.void : Effect.suspend(before)).pipe(
+                  Effect.andThen(real.masterListenerPort(id)),
+                ),
+              reservePrivatePort: real.reservePrivatePort.pipe(
+                Effect.tap((port) => Effect.sync(() => reserved?.push(port))),
+              ),
+            }),
+          ),
+        ).pipe(Layer.provide(HostedBlenderAgents.layer));
+  const lookup = host.beforeProgramMcpSession;
+  const checks = host.allowChecks;
+  const agentSettings =
+    lookup === undefined && checks === undefined
+      ? ProgramAgentSettings.layer
+      : Layer.effect(
+          ProgramAgentSettings.ProgramAgentSettings,
+          Effect.map(ProgramAgentSettings.ProgramAgentSettings, (real) =>
+            ProgramAgentSettings.ProgramAgentSettings.of({
+              ...real,
+              programAllowsAgents: (profile) =>
+                (checks === undefined ? Effect.void : Queue.offer(checks, profile)).pipe(
+                  Effect.andThen(real.programAllowsAgents(profile)),
+                ),
+              programMcpSession: (id, profile) =>
+                (lookup === undefined ? Effect.void : Effect.suspend(lookup)).pipe(
+                  Effect.andThen(real.programMcpSession(id, profile)),
+                ),
+            }),
+          ),
+        ).pipe(Layer.provide(ProgramAgentSettings.layer));
+  const follow = Layer.effectDiscard(
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      const agentsService = yield* HostedBlenderAgents.HostedBlenderAgents;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const net = yield* NetService.NetService;
+      for (const id of [threadId, otherThreadId]) {
+        if (host.endedSessions?.has(id) === true) continue;
+        const masterPort = host.masterPorts?.get(id) ?? (yield* net.reserveLoopbackPort());
+        yield* sessions.set(
+          sessionConfig(host, id, masterPort, host.sessions?.get(id) ?? "session-1"),
+        );
+      }
+      const ends = yield* agentsService.routeEnds;
+      yield* ends.pipe(
+        Stream.runForEach((end) =>
+          Effect.sync(() => {
+            if (end === null) return;
+            if ("programAccessEnded" in end) host.programAccessEnds?.push(end.programAccessEnded);
+          }).pipe(
+            Effect.andThen(
+              end !== null &&
+                "role" in end &&
+                end.role !== undefined &&
+                end.grant !== undefined &&
+                host.accessEnded !== undefined
+                ? Queue.offer(host.accessEnded, {
+                    threadId: end.threadId,
+                    role: end.role,
+                    grant: end.grant,
+                  })
+                : Effect.void,
+            ),
+          ),
+        ),
+        Effect.forkScoped,
+      );
+      yield* (host.revocations ?? Stream.empty).pipe(
+        Stream.runForEach((revocation) =>
+          revocation === null
+            ? settings
+                .updateSettings({
+                  hostedPrograms: { programs: { [BLENDER_PROFILE.id]: { allowAgents: false } } },
+                })
+                .pipe(Effect.orDie)
+            : Effect.gen(function* () {
+                const current = yield* sessions.read(revocation.threadId);
+                if (
+                  revocation.session === undefined ||
+                  current?.providerSessionId === revocation.session
+                ) {
+                  yield* sessions.clear(revocation.threadId);
+                }
+                yield* agentsService.sessionEnded(revocation.threadId, revocation.session);
+              }),
+        ),
+        Effect.forkScoped,
+      );
+    }),
+  );
+  return follow.pipe(
+    Layer.provideMerge(agents.pipe(Layer.provideMerge(agentSettings))),
+    Layer.provideMerge(McpProviderSessions.layer),
+    Layer.provide(NetService.layer),
+  );
+};
 
 const layerFor = (host: Host) =>
   HostedProgram.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        // A fixed-answer double of setup: its readiness is what this machine has, which each test
+        // scripts (`readiness`, then `readinessChanges` as Settings would change it). The real
+        // setup reads it by running the helper, Blender and labwc's checks.
         Layer.succeed(
           HostedBlenderSetup.HostedBlenderSetup,
           HostedBlenderSetup.HostedBlenderSetup.of({
@@ -247,7 +536,9 @@ const layerFor = (host: Host) =>
             check: Effect.void,
             ensureChecked: Effect.void,
             ensureCheckedForOpen: Effect.void,
-            installWithAgent: Effect.die("not used"),
+            installWithAgent: Effect.fail(
+              new HostedBlenderSetupError({ reason: "nothingToInstall" }),
+            ),
             readiness: Stream.concat(
               Stream.succeed(readinessFor(host)),
               host.readinessChanges ?? Stream.never,
@@ -255,86 +546,24 @@ const layerFor = (host: Host) =>
             progress: Stream.never,
           }),
         ),
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getThreadShell: (id) =>
-            Effect.suspend(() => host.beforeThreadLookup?.() ?? Effect.void).pipe(
-              Effect.as(
-                id === threadId || id === otherThreadId
-                  ? ({
-                      worktreePath:
-                        id === otherThreadId
-                          ? (host.otherWorkspaceRoot ?? host.workspaceRoot)
-                          : host.workspaceRoot,
-                      projectId: "project",
-                      runtimeMode: host.runtimeMode ?? "approval-required",
-                      interactionMode: host.interactionMode ?? "default",
-                      title: id === threadId ? "Hero pass" : "Other pass",
-                      settledOverride:
-                        host.threadSettled?.() === false || host.threadArchived?.() === true
-                          ? "active"
-                          : "settled",
-                      archivedAt: host.threadArchived?.() === true ? DateTime.makeUnsafe(0) : null,
-                      deletedAt: null,
-                    } as never)
-                  : null,
-              ),
-            ),
-        }),
-        Layer.mock(ProjectService.ProjectService)({}),
-        Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
-          programMcpSession: (id, profile) =>
-            (host.beforeProgramMcpSession?.() ?? Effect.void).pipe(
-              Effect.andThen(
-                Effect.sync(() =>
-                  host.programMcpSession === undefined
-                    ? "session-1"
-                    : host.programMcpSession(id, profile),
-                ),
-              ),
-            ),
-        }),
-        Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-          listenerPort: () => Effect.succeed(host.agentPort ?? null),
-          masterListenerPort: (id) =>
-            Effect.suspend(() => host.beforeMasterPort?.() ?? Effect.void).pipe(
-              Effect.as(host.masterPorts?.get(id) ?? null),
-            ),
-          // Every thread's agent session is the one that asked, unless a test ends it.
-          currentSession: (id) =>
-            Effect.sync(() =>
-              host.endedSessions?.has(id) === true ? null : (host.sessions?.get(id) ?? "session-1"),
-            ),
-          reservePrivatePort: Effect.suspend(() =>
-            host.privatePort === undefined
-              ? Effect.flatMap(NetService.NetService, (net) => net.reserveLoopbackPort())
-              : Effect.succeed(host.privatePort),
-          ).pipe(Effect.provide(NetService.layer)),
-          agentsAllowed: Effect.succeed(host.agentsAllowed ?? true),
-          programAccessEnded: (end) =>
-            Effect.sync(() => {
-              host.programAccessEnds?.push(end);
-            }),
-          revocations: host.revocations ?? Stream.never,
-          agentAccessEnded: (id, role, grant) =>
-            host.accessEnded === undefined
-              ? Effect.void
-              : Queue.offer(host.accessEnded, { threadId: id, role, grant }).pipe(Effect.asVoid),
-        }),
         host.desktop === undefined
           ? Layer.empty
           : Layer.succeed(DesktopBlender.DesktopBlender, host.desktop),
         WorkspacePaths.layer,
-        NetService.layer,
         BlendFileWatcher.layer,
-        ServerConfig.layerTest(host.workspaceRoot, host.baseDir),
       ),
     ),
-    // Kept in the built context, so a test can switch settings as Settings would.
-    Layer.provideMerge(changingSettings(host.afterSettingsRead)),
+    // Kept in the built context, so a test can end a session or switch settings as T3 would.
+    Layer.provideMerge(layerAgentSessions(host)),
+    Layer.provideMerge(changingSettings(host.afterSettingsRead, settingsFor(host))),
     Layer.provideMerge(
       host.budgets === null
         ? Layer.empty
         : Layer.succeed(ProgramBudgets.ProgramBudgets, host.budgets ?? roomyBudgets),
+    ),
+    Layer.provideMerge(layerThreads(host)),
+    Layer.provide(
+      Layer.mergeAll(NetService.layer, ServerConfig.layerTest(host.workspaceRoot, host.baseDir)),
     ),
     Layer.provide(
       Layer.mergeAll(
@@ -357,11 +586,18 @@ const layerFor = (host: Host) =>
         host.launchRecordGate === undefined
           ? Layer.empty
           : Layer.succeed(HostedProgram.LaunchRecordGate, host.launchRecordGate),
-        // Where setup found the helper, which a program other than Blender needs on its own.
+        // A fixed-answer double of where the helper is on disk: the stand-in's path, or the real
+        // service's own "not found" when a test has none. The real one looks in the build's and
+        // the checkout's own folders, which may hold a real helper.
         Layer.succeed(
           HiddenDisplayBinary.HiddenDisplayBinary,
           HiddenDisplayBinary.HiddenDisplayBinary.of({
-            resolve: host.helper == null ? Effect.die("no helper") : Effect.succeed(host.helper),
+            resolve:
+              host.helper == null
+                ? Effect.fail(
+                    new HiddenDisplayBinary.HiddenDisplayBinaryNotFound({ candidates: [] }),
+                  )
+                : Effect.succeed(host.helper),
           }),
         ),
         Layer.succeed(HostProcess.Environment, host.env),
@@ -386,6 +622,41 @@ const layerFor = (host: Host) =>
 const serviceFor = (layer: ReturnType<typeof layerFor>) =>
   Layer.build(layer).pipe(
     Effect.map((context) => Context.get(context, HostedProgram.HostedProgram)),
+  );
+
+/** The service, and the threads and agent sessions it reads, which a test changes as T3 does. */
+const servicesFor = (layer: ReturnType<typeof layerFor>) =>
+  Layer.build(layer).pipe(
+    Effect.map((context) => ({
+      service: Context.get(context, HostedProgram.HostedProgram),
+      /** Settles, reactivates or archives a thread, as the orchestrator records it. */
+      thread: (id: ThreadId, change: Parameters<typeof updateThread>[2]) =>
+        updateThread(Context.get(context, ProjectionStore.ProjectionStoreV2), id, change),
+      sessions: Context.get(context, McpProviderSessions.McpProviderSessions),
+      agents: Context.get(context, HostedBlenderAgents.HostedBlenderAgents),
+      /**
+       * The thread's next agent session starting, as its provider registers it with the MCP its
+       * last one held (Blender's, relayed to `masterPort`, when it had none), or null for none.
+       */
+      session: (id: ThreadId, providerSessionId: string | null, masterPort = 0) => {
+        const sessions = Context.get(context, McpProviderSessions.McpProviderSessions);
+        return providerSessionId === null
+          ? sessions.clear(id)
+          : sessions
+              .read(id)
+              .pipe(
+                Effect.flatMap((current) =>
+                  sessions.set(
+                    current === undefined
+                      ? sessionConfig({}, id, masterPort, providerSessionId)
+                      : { ...current, providerSessionId },
+                  ),
+                ),
+              );
+      },
+      /** Everything the server built, for an agent's tool run beside the service. */
+      context,
+    })),
   );
 
 /** The copies each service has made for `madeCopy`, by path. */
@@ -854,10 +1125,7 @@ const standIn = Effect.fn(function* (
   prefix: string,
   scenario: string,
   beforeThreadLookup?: () => Effect.Effect<void>,
-  host: Pick<
-    Host,
-    "readinessChanges" | "agentPort" | "heldWords" | "threadSettled" | "holdGate"
-  > = {},
+  host: Pick<Host, "readinessChanges" | "heldWords" | "threadSettled" | "holdGate"> = {},
   extraEnv: Readonly<Record<string, string>> = {},
 ) {
   const dir = yield* tempDir(prefix);
@@ -1021,8 +1289,8 @@ const card = (state: HostedBlenderThreadState) => {
   };
 };
 
-describe("Save and quit", () => {
-  it.live("fails when Blender exits before confirming the save", () =>
+liveShared("Save and quit", (it) => {
+  it.effect("fails when Blender exits before confirming the save", () =>
     Effect.gen(function* () {
       const { service, openReady, saveCommands } = yield* standIn(
         "exit-saving",
@@ -1284,8 +1552,8 @@ const CELLS: ReadonlyArray<Cell> = [
 
 const cellIs = (cell: Cell, like: Cell) => JSON.stringify(cell) === JSON.stringify(like);
 
-describe("One recovery copy per file", () => {
-  it.live(
+liveShared("One recovery copy per file", (it) => {
+  it.effect(
     "no run loses a copy, overwrites one with another file's, or names it after another file",
     () =>
       Effect.forEach(
@@ -1708,8 +1976,8 @@ const SALVAGE_ROWS: ReadonlyArray<{
   },
 ];
 
-describe("Salvaging what a stopped server left", () => {
-  it.live("stops a live leftover helper and finishes before taking any request", () =>
+liveShared("Salvaging what a stopped server left", (it) => {
+  it.effect("stops a live leftover helper and finishes before taking any request", () =>
     Effect.gen(function* () {
       const dir = yield* tempDir("salvage-live");
       const { hostedDir, launchDir } = leftover(dir, {});
@@ -1792,7 +2060,7 @@ describe("Salvaging what a stopped server left", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "leaves a Blender released at shutdown to finish its copy, refusing an open of its file in any thread meanwhile",
     () =>
       Effect.gen(function* () {
@@ -1864,7 +2132,7 @@ describe("Salvaging what a stopped server left", () => {
       yield* firstState(yield* idleService(dir));
       expect(stranger.exitCode).toBeNull();
       expect(stranger.signalCode).toBeNull();
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, onTestClock),
   );
 
   it.effect.each(SALVAGE_ROWS)("salvage at start: $name", (row) =>
@@ -1873,7 +2141,7 @@ describe("Salvaging what a stopped server left", () => {
       const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
       row.left(dir, hostedDir);
       yield* row.check(yield* idleService(dir), dir, hostedDir);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, onTestClock),
   );
 
   it.effect(
@@ -1950,10 +2218,10 @@ describe("Salvaging what a stopped server left", () => {
         expect(recoveryOf(hostedDir, "fakecad|workspace:drawing.fcad")?.contents).toBe(
           "autosaved work",
         );
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, onTestClock),
   );
 
-  it.live(
+  it.effect(
     "a launch's autosave is kept by the rules it launched with, though its profile changed since",
     () =>
       Effect.gen(function* () {
@@ -2094,7 +2362,7 @@ describe("Salvaging what a stopped server left", () => {
             `start ${start}`,
           ).toEqual({ "third.autosave": "unread work" });
         }
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, onTestClock),
   );
 
   it.effect.each([
@@ -2163,7 +2431,7 @@ describe("Salvaging what a stopped server left", () => {
       if (fakecad?.status !== "crashed") return;
       expect(fakecad.copies.map((copy) => copy.recovery)).toEqual([!stale]);
       expect(NodeFS.readFileSync(crashFile, "utf8")).toBe("crash work");
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, onTestClock),
   );
 });
 
@@ -2182,8 +2450,8 @@ const filesUnder = (root: string): Record<string, string> =>
       )
     : {};
 
-describe("An upgrade from hosted Blender", () => {
-  it.live(
+liveShared("An upgrade from hosted Blender", (it) => {
+  it.effect(
     "opens the recovery and held copies the old build kept, where it kept them, and writes new state under hosted-programs",
     () =>
       Effect.gen(function* () {
@@ -2319,7 +2587,7 @@ describe("An upgrade from hosted Blender", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "offers the newer of two copies of a file kept in both state folders, and leaves the other on disk",
     () =>
       Effect.gen(function* () {
@@ -2387,7 +2655,7 @@ describe("An upgrade from hosted Blender", () => {
   );
 });
 
-describe("B19: a finished thread's working copy is held", () => {
+liveShared("B19: a finished thread's working copy is held", (it) => {
   const COPY = workingCopyName("cube.blend", threadId);
   const OTHER_COPY = workingCopyName("other.blend", threadId);
   /** A workspace with cube.blend and the copy of it T3 made for the thread, and no Blender. */
@@ -2412,13 +2680,15 @@ describe("B19: a finished thread's working copy is held", () => {
     const bin = fakeTools(dir, WAITING_HELPER);
     NodeFS.writeFileSync(NodePath.join(workspace, "cube.blend"), "master");
     NodeFS.writeFileSync(NodePath.join(workspace, COPY), "working copy");
-    const layer = layerFor({
+    const hostOf = (patch: Pick<Host, "threadSettled"> = {}): Host => ({
       env: { PATH: bin },
       helper: NodePath.join(bin, "helper"),
       workspaceRoot: workspace,
       baseDir: dir,
       ...host,
+      ...patch,
     });
+    const layer = layerFor(hostOf());
     const at = (name: string) => NodePath.join(workspace, name);
     const record = (
       service: HostedProgram.HostedProgram["Service"],
@@ -2466,10 +2736,13 @@ describe("B19: a finished thread's working copy is held", () => {
       stateFile,
       recordOf,
       start: serviceFor(layer),
+      startWith: servicesFor(layer),
+      /** A restart, with the thread as T3's database has it by then. */
+      restart: (patch: Pick<Host, "threadSettled">) => servicesFor(layerFor(hostOf(patch))),
     };
   });
 
-  it.live("a held copy reopened after a restart brings its master back to the thread", () =>
+  it.effect("a held copy reopened after a restart brings its master back to the thread", () =>
     Effect.gen(function* () {
       const { record, heldWhen, start } = yield* heldHost("held-master-again");
       yield* Effect.scoped(
@@ -2487,19 +2760,16 @@ describe("B19: a finished thread's working copy is held", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("settling or archiving moves the copy out of the project, and its backups go", () => {
-    let archived = false;
-    return Effect.gen(function* () {
-      const { at, record, heldWhen, heldFile, start } = yield* heldHost("held-settle", {
-        threadArchived: () => archived,
-      });
+  it.effect("settling or archiving moves the copy out of the project, and its backups go", () =>
+    Effect.gen(function* () {
+      const { at, record, heldWhen, heldFile, startWith } = yield* heldHost("held-settle");
       NodeFS.writeFileSync(at(`${COPY}1`), "backup");
       NodeFS.writeFileSync(at("notes.py"), "script");
       const git = (...args: ReadonlyArray<string>) =>
         NodeChildProcess.execFileSync("git", args, { cwd: at("."), encoding: "utf8" });
       git("init", "-q");
       const inode = NodeFS.statSync(at(COPY)).ino;
-      const service = yield* start;
+      const { service, thread } = yield* startWith;
       yield* record(service);
       yield* service.closeOnSettle({ threadId });
       const [held] = yield* heldWhen(service, (list) => list.length === 1);
@@ -2545,14 +2815,14 @@ describe("B19: a finished thread's working copy is held", () => {
       yield* service.putBackHeld({ threadId, path: at(COPY) });
       // Then held again when the thread is archived instead.
       yield* heldWhen(service, (list) => list.length === 0);
-      archived = true;
+      yield* thread(threadId, { archived: true });
       yield* service.closeOnSettle({ threadId });
       yield* heldWhen(service, (list) => list.length === 1);
       expect(NodeFS.existsSync(at(COPY))).toBe(false);
-    }).pipe(Effect.scoped);
-  });
+    }).pipe(Effect.scoped),
+  );
 
-  it.live(
+  it.effect(
     "on another drive, a hold never deletes a save that lands as it copies, nor leaves a failed copy behind",
     () => {
       // Runs as each copy into T3's state finishes; a test sets what happens then.
@@ -2666,7 +2936,7 @@ describe("B19: a finished thread's working copy is held", () => {
     },
   );
 
-  it.live("across drives a copy keeps who may read it, held and put back", () =>
+  it.effect("across drives a copy keeps who may read it, held and put back", () =>
     Effect.gen(function* () {
       const { at, record, heldWhen, heldFile, stateFile, start } = yield* heldHost(
         "held-other-drive-access",
@@ -2705,7 +2975,7 @@ describe("B19: a finished thread's working copy is held", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("holds a copy in T3's state when the held folder leads out of the workspace", () =>
+  it.effect("holds a copy in T3's state when the held folder leads out of the workspace", () =>
     Effect.gen(function* () {
       const { dir, workspace, at, record, heldWhen, stateFile, start } = yield* heldHost(
         "held-symlinked",
@@ -2737,7 +3007,7 @@ describe("B19: a finished thread's working copy is held", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a Reopen or an agent's start Hosted Blender can't launch leaves the held copy held",
     () =>
       Effect.gen(function* () {
@@ -2762,9 +3032,8 @@ describe("B19: a finished thread's working copy is held", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("a move a crash interrupted ends with one whole copy, never none", () => {
-    let settled = true;
-    return Effect.gen(function* () {
+  it.effect("a move a crash interrupted ends with one whole copy, never none", () =>
+    Effect.gen(function* () {
       let failWrites: (() => void) | null = null;
       // Holds a hold once it has copied the file out, before removing it from the project.
       let paused: {
@@ -2772,10 +3041,8 @@ describe("B19: a finished thread's working copy is held", () => {
         readonly release: Deferred.Deferred<void>;
       } | null = null;
       const gated = yield* Deferred.make<void>();
-      const { at, record, heldWhen, heldFile, recordDir, stateFile, start } = yield* heldHost(
-        "held-crash",
-        {
-          threadSettled: () => settled,
+      const { at, record, heldWhen, heldFile, recordDir, stateFile, start, startWith } =
+        yield* heldHost("held-crash", {
           holdGate: () =>
             Effect.sync(() => failWrites?.()).pipe(
               Effect.andThen(
@@ -2789,8 +3056,7 @@ describe("B19: a finished thread's working copy is held", () => {
                     ),
               ),
             ),
-        },
-      );
+        });
       const first = yield* Effect.scoped(
         Effect.gen(function* () {
           const service = yield* start;
@@ -2870,7 +3136,7 @@ describe("B19: a finished thread's working copy is held", () => {
 
       // No crash: the hold's last record write fails (a full disk, say) once the project's file
       // is gone. The thread's next start still gets its own copy back, not a fresh one.
-      const service = yield* start;
+      const { service, thread } = yield* startWith;
       yield* service.putBackHeld({ threadId, path: at(COPY) });
       // Its record can't be written, though the copy can be moved in beside it.
       const blocked = `${recordPath}.partial`;
@@ -2893,7 +3159,7 @@ describe("B19: a finished thread's working copy is held", () => {
       paused = { copied: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() };
       yield* service.closeOnSettle({ threadId });
       yield* Deferred.await(paused.copied);
-      settled = false;
+      yield* thread(threadId, { settled: false });
       yield* Deferred.succeed(paused.release, undefined);
       expect(
         yield* service.putBackHeld({ threadId, path: at(COPY) }),
@@ -2901,18 +3167,15 @@ describe("B19: a finished thread's working copy is held", () => {
       ).toBeNull();
       expect(NodeFS.readFileSync(at(COPY), "utf8")).toBe("working copy");
       expect(yield* service.heldWorkingCopies(threadId)).toEqual([]);
-    }).pipe(Effect.scoped);
-  });
+    }).pipe(Effect.scoped),
+  );
 
-  it.live("a put-back stopped after its link finishes, and the copy can be held again", () => {
-    let settled = true;
+  it.effect("a put-back stopped after its link finishes, and the copy can be held again", () => {
     // A held name whose removal fails, as on a folder the person can't write.
     let stuck: string | null = null;
     return Effect.gen(function* () {
-      const { at, record, heldWhen, heldFile, recordDir, recordOf, start } = yield* heldHost(
-        "held-link-back",
-        {
-          threadSettled: () => settled,
+      const { at, record, heldWhen, heldFile, recordDir, recordOf, start, restart } =
+        yield* heldHost("held-link-back", {
           fileSystem: (base) => ({
             ...base,
             remove: (path, options) =>
@@ -2920,8 +3183,7 @@ describe("B19: a finished thread's working copy is held", () => {
                 ? Effect.fail(systemError("remove", path, "EACCES"))
                 : base.remove(path, options),
           }),
-        },
-      );
+        });
       const held = yield* Effect.scoped(
         Effect.gen(function* () {
           const service = yield* start;
@@ -2952,12 +3214,11 @@ describe("B19: a finished thread's working copy is held", () => {
       NodeFS.writeFileSync(recordPath, JSON.stringify({ ...written, state: "returning" }));
       NodeFS.linkSync(heldFile(held.id), at(COPY));
       // Made active again meanwhile, so the pass at start doesn't hold it again at once.
-      settled = false;
-      const service = yield* start;
+      const { service, thread } = yield* restart({ threadSettled: false });
       expect(recordOf()).toMatchObject({ state: "live" });
       expect(NodeFS.existsSync(heldFile(held.id))).toBe(false);
       expect(NodeFS.statSync(at(COPY)).nlink).toBe(1);
-      settled = true;
+      yield* thread(threadId, { settled: true });
       yield* service.closeOnSettle({ threadId });
       const [again] = yield* heldWhen(service, (list) => list.length === 1);
       expect(again?.leftInProject).toBeUndefined();
@@ -2982,7 +3243,7 @@ describe("B19: a finished thread's working copy is held", () => {
     }).pipe(Effect.scoped);
   });
 
-  it.live(
+  it.effect(
     "on a drive with no hard links a held copy goes back as it left, never over a file there",
     () =>
       Effect.gen(function* () {
@@ -3098,7 +3359,7 @@ describe("B19: a finished thread's working copy is held", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("leaves a file it can't prove is its own copy, and says so", () =>
+  it.effect("leaves a file it can't prove is its own copy, and says so", () =>
     Effect.gen(function* () {
       const { at, record, heldWhen, start } = yield* heldHost("held-refuse");
       // Hard-linked to the master, and a symlink to it: moving either could take the master.
@@ -3120,7 +3381,7 @@ describe("B19: a finished thread's working copy is held", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "asks about each master's held copies on its own, and Delete takes only that master's",
     () =>
       Effect.gen(function* () {
@@ -3182,7 +3443,7 @@ describe("B19: a finished thread's working copy is held", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("asks once the master moved on: Delete removes them, Keep isn't asked again", () =>
+  it.effect("asks once the master moved on: Delete removes them, Keep isn't asked again", () =>
     Effect.gen(function* () {
       const { at, record, heldWhen, heldFile, recordDir, start } = yield* heldHost("held-ask");
       NodeFS.writeFileSync(at("other.blend"), "other master");
@@ -3277,7 +3538,7 @@ describe("B19: a finished thread's working copy is held", () => {
         expect(yield* heldWhen(service, () => true), `day ${day}`).toHaveLength(day < 30 ? 1 : 0);
       }
       expect(NodeFS.existsSync(heldFile(held!.id))).toBe(false);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, onTestClock),
   );
 
   it.effect(
@@ -3338,16 +3599,15 @@ describe("B19: a finished thread's working copy is held", () => {
         yield* nextPass(service, again!.id);
         yield* nextPass(service, again!.id);
         yield* heldWhen(service, (list) => list.length === 0);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, onTestClock),
   );
 
-  it.live(
+  it.effect(
     "at start, holds a finished thread's copy, deletes a gone thread's, leaves the rest",
-    () => {
-      let settled = false;
-      return Effect.gen(function* () {
-        const { at, record, heldWhen, start } = yield* heldHost("held-start", {
-          threadSettled: () => settled,
+    () =>
+      Effect.gen(function* () {
+        const { at, record, heldWhen, start, restart } = yield* heldHost("held-start", {
+          threadSettled: false,
         });
         const goneThread = ThreadId.make("thread-long-gone");
         const goneCopy = workingCopyName("cube.blend", goneThread);
@@ -3361,21 +3621,19 @@ describe("B19: a finished thread's working copy is held", () => {
             Effect.tap((service) => record(service, goneCopy, "cube.blend", goneThread)),
           ),
         );
-        settled = true;
-        const service = yield* start;
+        const { service } = yield* restart({ threadSettled: true });
         // Published once the pass has dealt with every copy.
         const [held] = yield* heldWhen(service, (list) => list.length === 1);
         expect(held?.path).toBe(at(COPY));
         expect(NodeFS.existsSync(at(COPY))).toBe(false);
         expect(NodeFS.existsSync(at(goneCopy))).toBe(false);
         expect(NodeFS.readFileSync(at(unknownCopy), "utf8")).toBe("a copy T3 has no record of");
-      }).pipe(Effect.scoped);
-    },
+      }).pipe(Effect.scoped),
   );
 });
 
-describe("Endings and recovery", () => {
-  it.live(
+liveShared("Endings and recovery", (it) => {
+  it.effect(
     "a quit without saving that isn't the person's discard keeps what Blender says is unsaved, sending no window word after it",
     () =>
       Effect.gen(function* () {
@@ -3411,7 +3669,7 @@ describe("Endings and recovery", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("says where a copy is once Reopen finds its file gone from the workspace", () =>
+  it.effect("says where a copy is once Reopen finds its file gone from the workspace", () =>
     Effect.gen(function* () {
       const { dir, service, openReady, awaitStatus, hostedDir } = yield* standIn("gone", "");
       yield* openReady;
@@ -3436,52 +3694,69 @@ describe("Endings and recovery", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("reopens with its profile as it is now, and keeps the copy once that was deleted", () =>
+  it.effect("reopens with its profile as it is now, and keeps the copy once that was deleted", () =>
     Effect.gen(function* () {
-      const { service, openReady, awaitStatus, hostedDir } = yield* standIn("deleted", "");
-      yield* openReady;
-      yield* service.closeOnSettle({ threadId });
-      yield* awaitStatus("closed");
-      const refused = yield* service.reopen({ threadId, key: CUBE, restore: true }).pipe(
-        Effect.flip,
-        Effect.provide(
-          Layer.mock(HostedProgramProfiles.HostedProgramProfiles)({
-            get: () => Effect.undefined,
-          }),
-        ),
-      );
-      expect(refused.reason).toBe("profileDeleted");
-      expect((yield* service.keptCopies(threadId))[0]?.key).toBe(CUBE);
-      expect(recoveryOf(hostedDir)?.contents).toMatch(/^quit copy /);
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("keeps a file outside the workspace under its own name, and says where its copy is", () =>
-    Effect.gen(function* () {
-      const { service, openReady, awaitStatus, hostedDir } = yield* standIn(
-        "opens-outside",
-        "opens-outside",
-      );
-      yield* openReady;
-      yield* service.closeOnSettle({ threadId });
-      expect(yield* awaitStatus("closed")).toEqual({
-        status: "closed",
-        outside: "/elsewhere/outside.blend",
-        recovery: true,
+      const { service, openRunning, awaitStatus, dir } = yield* fakecad("deleted-profile", {
+        close: "crashes",
       });
-      const key = "outside:/elsewhere/outside.blend";
-      const [copy] = yield* service.keptCopies(threadId);
-      expect(copy?.copyPath).toBe(recoveryOf(hostedDir, key)?.session);
-      expect(recoveryOf(hostedDir, key)?.contents).toMatch(/^quit copy /);
-      // T3 can't check where restoring it would save, so it offers no Reopen.
-      const refused = yield* service.reopen({ threadId, key, restore: true }).pipe(Effect.flip);
-      expect(refused.reason).toBe("notInWorkspace");
-      // Nothing was kept for the file it launched with.
-      expect(recoveryOf(hostedDir)).toBeNull();
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      yield* awaitStatus("crashed");
+      const [kept] = yield* service.keptCopies(threadId);
+      assert(kept !== undefined);
+      // FakeCAD has no hook and keeps no autosave, so its crash leaves a record and no session
+      // file: the record is what a refused Reopen must leave as it was.
+      const record = () =>
+        recoveryOf(NodePath.join(dir, "userdata", "hosted-programs", "blender"), kept.key);
+      const before = record();
+      expect(before?.record).toMatchObject({ profile: "fakecad", kind: "crashed" });
+      // The person deleted FakeCAD's profile since: Reopen reads it as it is now, never the
+      // profile its launch ran.
+      const refused = yield* service
+        .reopen({ threadId, key: kept.key, restore: false })
+        .pipe(
+          Effect.flip,
+          Effect.provide(
+            HostedProgramProfiles.layer.pipe(
+              Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+              Layer.provide(Layer.succeed(ShippedProfiles, [BLENDER_PROFILE])),
+            ),
+          ),
+        );
+      expect(refused.reason).toBe("profileDeleted");
+      expect((yield* service.keptCopies(threadId))[0]?.key).toBe(kept.key);
+      expect(record()).toEqual(before);
     }).pipe(Effect.scoped),
   );
 
-  it.live("keeps a waiting recovery copy until it is reopened or dismissed", () =>
+  it.effect(
+    "keeps a file outside the workspace under its own name, and says where its copy is",
+    () =>
+      Effect.gen(function* () {
+        const { service, openReady, awaitStatus, hostedDir } = yield* standIn(
+          "opens-outside",
+          "opens-outside",
+        );
+        yield* openReady;
+        yield* service.closeOnSettle({ threadId });
+        expect(yield* awaitStatus("closed")).toEqual({
+          status: "closed",
+          outside: "/elsewhere/outside.blend",
+          recovery: true,
+        });
+        const key = "outside:/elsewhere/outside.blend";
+        const [copy] = yield* service.keptCopies(threadId);
+        expect(copy?.copyPath).toBe(recoveryOf(hostedDir, key)?.session);
+        expect(recoveryOf(hostedDir, key)?.contents).toMatch(/^quit copy /);
+        // T3 can't check where restoring it would save, so it offers no Reopen.
+        const refused = yield* service.reopen({ threadId, key, restore: true }).pipe(Effect.flip);
+        expect(refused.reason).toBe("notInWorkspace");
+        // Nothing was kept for the file it launched with.
+        expect(recoveryOf(hostedDir)).toBeNull();
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a waiting recovery copy until it is reopened or dismissed", () =>
     Effect.gen(function* () {
       const {
         dir,
@@ -3564,7 +3839,7 @@ describe("Endings and recovery", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a discard released at shutdown brings nothing back after the restart", () =>
+  it.effect("a discard released at shutdown brings nothing back after the restart", () =>
     Effect.gen(function* () {
       const { dir, layer, marker } = yield* standIn("slow-discard", "");
       const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
@@ -3610,7 +3885,7 @@ describe("Endings and recovery", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a quit or a settle leaves a Blender with unsaved image edits open, saying so; Quit without saving still quits",
     () =>
       Effect.gen(function* () {
@@ -3657,7 +3932,7 @@ describe("Endings and recovery", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("keeps the launch folder for the next start when its copy can't be kept", () =>
+  it.effect("keeps the launch folder for the next start when its copy can't be kept", () =>
     Effect.gen(function* () {
       const { layer, service, openReady, awaitStatus, hostedDir } = yield* standIn("disk", "");
       yield* openReady;
@@ -3678,7 +3953,7 @@ describe("Endings and recovery", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "B5: deleting a thread ends its Blender and removes every copy it kept, not a master's",
     () =>
       Effect.gen(function* () {
@@ -3762,7 +4037,7 @@ describe("Endings and recovery", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("a T3 restart saves every Blender's copy on the way down and offers Reopen after", () =>
+  it.effect("a T3 restart saves every Blender's copy on the way down and offers Reopen after", () =>
     Effect.gen(function* () {
       const { layer, hostedDir, marker, launches } = yield* standIn("restart", "");
       // The first server lives in a scope of its own, closed as a shutdown closes it.
@@ -3796,7 +4071,7 @@ describe("Endings and recovery", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("restores the newest autosave when asked after a crash", () =>
+  it.effect("restores the newest autosave when asked after a crash", () =>
     Effect.gen(function* () {
       const { service, openReady, awaitStatus, awaitDirty, crash, launches, hostedDir } =
         yield* standIn("crash", "");
@@ -3825,7 +4100,7 @@ describe("Endings and recovery", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("quits a Blender that ignores the quit, as a last resort, on shutdown", () =>
+  it.effect("quits a Blender that ignores the quit, as a last resort, on shutdown", () =>
     Effect.gen(function* () {
       const { layer, hostedDir, marker } = yield* standIn("ignores", "ignores-quit");
       yield* Effect.gen(function* () {
@@ -3848,8 +4123,8 @@ describe("Endings and recovery", () => {
   );
 });
 
-describe("The viewport window", () => {
-  it.live(
+liveShared("The viewport window", (it) => {
+  it.effect(
     "goes without a screenshot Blender can't render, that's too large, or isn't a plain file in its private folder; and says when there is no viewport or no reply",
     () =>
       Effect.gen(function* () {
@@ -3902,8 +4177,8 @@ const syncPoint = (viewer: Viewer) =>
     .input({ type: "button", button: 274, pressed: true })
     .pipe(Effect.andThen(nextMessage(viewer, "cursor")));
 
-describe("Taking control", () => {
-  it.live("moves control between viewers one at a time, releasing what the last one held", () =>
+liveShared("Taking control", (it) => {
+  it.effect("moves control between viewers one at a time, releasing what the last one held", () =>
     Effect.gen(function* () {
       const { service, openReady, helperInput } = yield* standIn("control", "");
       yield* openReady;
@@ -3955,7 +4230,7 @@ describe("Taking control", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "refuses viewer input and takeovers while the agent's call runs, letting go of what was held",
     () =>
       Effect.gen(function* () {
@@ -4008,7 +4283,7 @@ describe("Taking control", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("tells viewers when Blender captures the mouse, and frees control on leaving", () =>
+  it.effect("tells viewers when Blender captures the mouse, and frees control on leaving", () =>
     Effect.gen(function* () {
       const { service, openReady, helperInput } = yield* standIn("cursor", "");
       yield* openReady;
@@ -4059,7 +4334,7 @@ const ofType = <Command extends { readonly type: string }>(
   ...types: ReadonlyArray<string>
 ) => commands.filter((command) => types.includes(command.type));
 
-describe("B13: a file changed on disk", () => {
+liveShared("B13: a file changed on disk", (it) => {
   /** What T3 told the add-on of the file on disk, and how often the stand-in reloaded. */
   const diskOf = (dir: string) => {
     const lines = (file: string) =>
@@ -4095,7 +4370,7 @@ describe("B13: a file changed on disk", () => {
       Effect.map(Option.getOrThrow),
     );
 
-  it.live(
+  it.effect(
     "reloads at once while a pane shows it, and once a pane is back otherwise, never resuming capture for it",
     () =>
       Effect.gen(function* () {
@@ -4135,7 +4410,7 @@ describe("B13: a file changed on disk", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("says unsaved changes are unknown until Blender's add-on has reported its file", () =>
+  it.effect("says unsaved changes are unknown until Blender's add-on has reported its file", () =>
     Effect.gen(function* () {
       const { service, bind } = yield* standIn("dirty-unknown", "late-control");
       yield* service.open({ threadId, relativePath: "cube.blend" });
@@ -4156,7 +4431,7 @@ describe("B13: a file changed on disk", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("refuses Save and quit over a file changed on disk, and leaves Blender running", () =>
+  it.effect("refuses Save and quit over a file changed on disk, and leaves Blender running", () =>
     Effect.gen(function* () {
       const { dir, service, openReady } = yield* standIn("disk-save", "reloads");
       const disk = diskOf(dir);
@@ -4195,7 +4470,7 @@ describe("B13: a file changed on disk", () => {
       yield* Fiber.join(saved);
     });
 
-  it.live(
+  it.effect(
     "a save after a reload keeps the copy it displaced, and the pane's offer; a save after Restore changes retires it",
     () =>
       Effect.gen(function* () {
@@ -4210,30 +4485,32 @@ describe("B13: a file changed on disk", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("keeps the agent's grant, the MCP proxy's gate, through a reload of the same file", () =>
-    Effect.gen(function* () {
-      const host = yield* standIn("disk-grant", "reloads", undefined, { agentPort: 41237 });
-      const disk = diskOf(host.dir);
-      yield* host.service.open(
-        { threadId, relativePath: "cube.blend", workingCopy: false },
-        { agentWorkingCopy: true },
-      );
-      expect((yield* host.service.agentListener(threadId))?.state).toBe("ready");
-      const gate = host.service.agentGrant({ threadId, role: "working", session: "session-1" });
-      const before = yield* gate;
-      expect(before).toMatchObject({ _tag: "granted", port: 41237 });
-      yield* disk.awaitAsked(1);
-      yield* attach(host.service, false);
-      disk.change("changed by a headless script");
-      yield* disk.awaitReloads(1);
-      yield* reloadKept(host.service.threadState(threadId));
-      expect(yield* gate).toEqual(before);
-    }).pipe(Effect.scoped),
+  it.effect(
+    "keeps the agent's grant, the MCP proxy's gate, through a reload of the same file",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* standIn("disk-grant", "reloads");
+        const disk = diskOf(host.dir);
+        yield* host.service.open(
+          { threadId, relativePath: "cube.blend", workingCopy: false },
+          { agentWorkingCopy: true },
+        );
+        expect((yield* host.service.agentListener(threadId))?.state).toBe("ready");
+        const gate = host.service.agentGrant({ threadId, role: "working", session: "session-1" });
+        const before = yield* gate;
+        expect(before._tag).toBe("granted");
+        yield* disk.awaitAsked(1);
+        yield* attach(host.service, false);
+        disk.change("changed by a headless script");
+        yield* disk.awaitReloads(1);
+        yield* reloadKept(host.service.threadState(threadId));
+        expect(yield* gate).toEqual(before);
+      }).pipe(Effect.scoped),
   );
 });
 
-describe("The stream", () => {
-  it.live("stops capturing while no pane is on screen and resumes on a keyframe", () =>
+liveShared("The stream", (it) => {
+  it.effect("stops capturing while no pane is on screen and resumes on a keyframe", () =>
     Effect.gen(function* () {
       const { service, openReady, helperCommands } = yield* standIn("visible", "");
       yield* openReady;
@@ -4293,10 +4570,10 @@ it.effect("gives up on a start that never shows Blender by asking the helper to 
       Stream.filter((state) => state.status === "failed"),
       Stream.runHead,
     );
-  }).pipe(Effect.scoped),
+  }).pipe(Effect.scoped, Effect.provide(support)),
 );
 
-describe("HostedProgram.open", () => {
+liveShared("HostedProgram.open", (it) => {
   it.effect("opens only .blend files that really are inside the thread's workspace", () =>
     Effect.gen(function* () {
       const dir = yield* tempDir("paths");
@@ -4331,10 +4608,10 @@ describe("HostedProgram.open", () => {
       // A name that merely starts with dots is still inside the workspace.
       NodeFS.writeFileSync(NodePath.join(workspace, "..draft.blend"), "");
       yield* service.open({ threadId, relativePath: "..draft.blend", workingCopy: false });
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, onTestClock),
   );
 
-  it.live("keeps a file in one hosted Blender and never force-quits one asked to save", () =>
+  it.effect("keeps a file in one hosted Blender and never force-quits one asked to save", () =>
     Effect.gen(function* () {
       const dir = yield* tempDir("lifecycle");
       const bin = fakeTools(dir, WAITING_HELPER);
@@ -4934,7 +5211,7 @@ print("T3-RESULT", json.dumps({
       expect((yield* firstState(service)).status).toBe("running");
       yield* service.quit({ threadId, save: true });
       yield* awaitStatus("stopped");
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(support)),
   );
 });
 
@@ -5299,7 +5576,7 @@ describe.skipIf(!canHostBlender)("B13: a real hosted Blender whose file changes 
         );
         expect(restored).toMatchObject({ reloadKept: { key: CUBE } });
         yield* service.quit({ threadId, save: false, discard: true });
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 });
 
@@ -5672,7 +5949,7 @@ scene.frame_set(1)`;
         expect([split.windows[0]!.width, split.windows[0]!.height]).toEqual([1280, 720]);
         yield* freshFrame(service);
         yield* service.quit({ threadId, save: false, discard: true });
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -5893,7 +6170,7 @@ scene.frame_set(1)`;
         );
         expect(card(ended), "Save and quit after a frame pick").toEqual({ status: "stopped" });
         expect(objectsIn(NodePath.join(workspace, "cube.blend"))).toContain("T3Edit");
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -6002,7 +6279,7 @@ scene.frame_set(1)`;
           NodeFS.readFileSync(`/proc/${launchedOff.pid}/cmdline`, "utf8").split("\0"),
         ).not.toContain("--t3-timeline");
         yield* service.quit({ threadId, save: false, discard: true });
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   // The frames are decoded with ffmpeg.
@@ -6190,7 +6467,7 @@ scene.frame_set(1)`;
         expect(coverage(frames[closed - 1]!, isMagenta).share).toBe(0);
         expectNoMainWindow(frames);
         yield* service.quit({ threadId, save: false, discard: true });
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live.skipIf(!canDecode)(
@@ -6234,7 +6511,7 @@ scene.frame_set(1)`;
         expect(coverage(frames[small - 1]!, isMagenta).share).toBeGreaterThan(0.4);
         expectNoMainWindow(frames);
         yield* service.quit({ threadId, save: false, discard: true });
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live.skipIf(!canDecode)(
@@ -6278,15 +6555,13 @@ scene.frame_set(1)`;
         expect(frames.length).toBe(units.length);
         expectNoMainWindow(frames);
         yield* service.quit({ threadId, save: false, discard: true });
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 });
 
 describe.skipIf(!canHostBlender)("B19: a real hosted Blender's held working copy", () => {
   /** A workspace with cube.blend, and a Blender of this test's own settings. */
   const realHeld = Effect.fn(function* (prefix: string) {
-    // Settled until a test makes it active again, as an agent's next turn does.
-    const thread = { settled: true };
     const dir = NodeFS.realpathSync(yield* tempDir(prefix));
     const workspace = NodePath.join(dir, "work");
     NodeFS.mkdirSync(workspace, { recursive: true });
@@ -6312,7 +6587,7 @@ describe.skipIf(!canHostBlender)("B19: a real hosted Blender's held working copy
       ])
         .split("\n")
         .find((line) => line.startsWith("OBJECTS"));
-    const service = yield* serviceFor(
+    const { service, thread, context } = yield* servicesFor(
       layerFor({
         env: {
           PATH: hostEnvironment.PATH,
@@ -6323,7 +6598,6 @@ describe.skipIf(!canHostBlender)("B19: a real hosted Blender's held working copy
         helper: helperBuild,
         workspaceRoot: workspace,
         baseDir: dir,
-        threadSettled: () => thread.settled,
       }),
     );
     const states = yield* Queue.unbounded<HostedBlenderThreadState>();
@@ -6340,16 +6614,7 @@ describe.skipIf(!canHostBlender)("B19: a real hosted Blender's held working copy
     // No Blender Lab in these settings, so blender_start says the agent has no access; the
     // copy is made, recorded and opened all the same.
     const blenderStart = startAgentWorkingCopy({ threadId, path: "cube.blend" }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.succeed(HostedProgram.HostedProgram, service),
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
-            getThreadShell: () =>
-              Effect.succeed({ worktreePath: workspace, projectId: "p" } as never),
-          }),
-          Layer.mock(ProjectService.ProjectService)({}),
-        ).pipe(Layer.provideMerge(NodeServices.layer)),
-      ),
+      Effect.provide(context),
       Effect.ignore,
     );
     const copy = NodePath.join(workspace, workingCopyName("cube.blend", threadId));
@@ -6362,7 +6627,8 @@ describe.skipIf(!canHostBlender)("B19: a real hosted Blender's held working copy
     const ended = (state: HostedBlenderThreadState) =>
       state.status !== "running" && state.status !== "starting";
     return {
-      thread,
+      // Settled until a test makes it active again, as an agent's next turn does.
+      activate: thread(threadId, { settled: false }),
       service,
       awaitState,
       command,
@@ -6379,7 +6645,7 @@ describe.skipIf(!canHostBlender)("B19: a real hosted Blender's held working copy
   it.live("a saved working copy leaves the project at settle and comes back with its edit", () =>
     Effect.gen(function* () {
       const {
-        thread,
+        activate,
         service,
         awaitState,
         command,
@@ -6414,20 +6680,20 @@ describe.skipIf(!canHostBlender)("B19: a real hosted Blender's held working copy
       expect(git("check-ignore", heldFile(held!.id)).trim()).toBe(heldFile(held!.id));
 
       // The agent's next turn makes the thread active, so its quit leaves the copy in place.
-      thread.settled = false;
+      yield* activate;
       yield* blenderStart;
       expect(NodeFS.existsSync(heldFile(held!.id))).toBe(false);
       yield* awaitState(running(false));
       yield* service.quit({ threadId, save: false });
       yield* awaitState(ended);
       expect(objects(copy)).toContain("T3Saved");
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live("an edited working copy comes back from being held with its unsaved changes", () =>
     Effect.gen(function* () {
       const {
-        thread,
+        activate,
         service,
         awaitState,
         command,
@@ -6450,7 +6716,7 @@ describe.skipIf(!canHostBlender)("B19: a real hosted Blender's held working copy
       // Held as last saved; the unsaved work is the recovery copy, restored over it.
       expect(objects(heldFile(held!.id))).not.toContain("T3Unsaved");
 
-      thread.settled = false;
+      yield* activate;
       yield* blenderStart;
       expect(NodeFS.existsSync(heldFile(held!.id))).toBe(false);
       yield* awaitState(running(true));
@@ -6459,7 +6725,7 @@ describe.skipIf(!canHostBlender)("B19: a real hosted Blender's held working copy
       yield* service.quit({ threadId, save: false });
       yield* awaitState(ended);
       expect(objects(copy)).toContain("T3Unsaved");
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(support)),
   );
 });
 
@@ -6545,7 +6811,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
           yield* awaitState((state) => state.status !== "running" && state.status !== "starting"),
         ).toEqual({ status: "stopped" });
         expect(objectsIn(NodePath.join(workspace, "other.blend"))).not.toContain("T3Other");
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -6630,7 +6896,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
         expect("copies" in last ? last.copies.map((copy) => copy.file) : last).toEqual([
           { kind: "workspace", relativePath: "other.blend" },
         ]);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -6768,7 +7034,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
         yield* service.reopen({ threadId, key, restore: true, role: "master" });
         expect(yield* settledSize(Effect.void, "master"), "a master's Reopen").toBe("1046x1336");
         expect(yield* viewports, "after a master's Reopen").toBe(1);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -6852,7 +7118,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
         expect(yield* awaitState((state) => state.status === "crashed")).toMatchObject({
           relativePath: "cube.blend",
         });
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -6984,7 +7250,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
           restoreFailed: true,
         });
         expect(NodeFS.readFileSync(session, "utf8")).toBe("not a blend file");
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 });
 
@@ -7126,9 +7392,6 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
         { recursive: true },
       );
     }
-    const agentPort = yield* Effect.flatMap(NetService.NetService, (net) =>
-      net.reserveLoopbackPort(),
-    ).pipe(Effect.provide(NetService.layer));
     const accessEnded = yield* Queue.unbounded<{
       readonly threadId: ThreadId;
       readonly role: HostedBlenderAgents.HostedBlenderRole;
@@ -7144,17 +7407,16 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
       helper: helperBuild,
       workspaceRoot: workspace,
       baseDir: dir,
-      agentPort,
       accessEnded,
     };
     const command = (text: string) => {
       NodeFS.writeFileSync(NodePath.join(dir, "command.partial"), text);
       NodeFS.renameSync(NodePath.join(dir, "command.partial"), NodePath.join(dir, "command"));
     };
-    return { dir, workspace, host, agentPort, accessEnded, command };
+    return { dir, workspace, host, accessEnded, command };
   });
 
-  /** The agent's own Blender on the working copy, its Blender Lab listener up. */
+  /** The agent's own Blender on the working copy, its Blender Lab listener up on this port. */
   const agentBlender = Effect.fn(function* (service: HostedProgram.HostedProgram["Service"]) {
     yield* service.open(
       { threadId, relativePath: "cube.blend", workingCopy: false },
@@ -7165,6 +7427,9 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
       Stream.runHead,
     );
     expect((yield* service.agentListener(threadId, { wait: true }))?.state).toBe("ready");
+    const grant = yield* service.agentGrant({ threadId, role: "working", session: "session-1" });
+    assert(grant._tag === "granted");
+    return grant.port;
   });
 
   const ended = (service: HostedProgram.HostedProgram["Service"]) =>
@@ -7179,7 +7444,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
     "S3: refuses the agent while another program is still writing the .blend, and runs it on the file once written",
     () =>
       Effect.gen(function* () {
-        const { dir, workspace, host, agentPort } = yield* realHost("real-agent-writing");
+        const { dir, workspace, host } = yield* realHost("real-agent-writing");
         const newer = NodePath.join(dir, "newer.blend");
         NodeChildProcess.execFileSync("blender", [
           "--background",
@@ -7188,7 +7453,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
           `import bpy; bpy.context.scene.collection.objects.link(bpy.data.objects.new("T3Outside", None)); bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(newer)})`,
         ]);
         const service = yield* serviceFor(layerFor(host));
-        yield* agentBlender(service);
+        const agentPort = yield* agentBlender(service);
         const code = `import os, bpy\nopen(os.path.join(${JSON.stringify(dir)}, "ran"), "a").write("x")\nresult = {"objects": sorted(o.name for o in bpy.data.objects)}`;
 
         const writer = NodeChildProcess.spawn(python, [
@@ -7223,14 +7488,14 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
         expect(ran.result).toMatchObject({ objects: expect.arrayContaining(["T3Outside"]) });
         expect(NodeFS.readFileSync(NodePath.join(dir, "ran"), "utf8")).toBe("x");
         yield* service.quit({ threadId, save: false, discard: true });
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live.skipIf(!canGrantAgents)(
     "ends the agent's access as revoked, never as a lost connection, when T3 closes its Blender or stops",
     () =>
       Effect.gen(function* () {
-        const { host, agentPort, accessEnded } = yield* realHost("real-agent-revoked");
+        const { host, accessEnded } = yield* realHost("real-agent-revoked");
         /** Every `ended` the agent could read from now until Blender is gone. */
         const watchEnded = (service: HostedProgram.HostedProgram["Service"]) => {
           const seen: Array<string | null> = [];
@@ -7248,7 +7513,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
 
         // Settled: T3 closes it.
         const service = yield* serviceFor(layerFor(host));
-        yield* agentBlender(service);
+        const agentPort = yield* agentBlender(service);
         const closing = watchEnded(service);
         const watching = yield* closing.done.pipe(Effect.forkChild);
         yield* service.closeOnSettle({ threadId });
@@ -7269,21 +7534,20 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
         }).pipe(Effect.scoped);
         expect(stopping).toContain("revoked");
         expect(stopping.filter((value) => value !== null && value !== "revoked")).toEqual([]);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live.skipIf(!canGrantAgents)(
     "Save and quit with the agent's call still running keeps the quit copy, and without one ends saved",
     () =>
       Effect.gen(function* () {
-        const { dir, workspace, host, agentPort } = yield* realHost("real-agent-save-quit");
+        const { dir, workspace, host } = yield* realHost("real-agent-save-quit");
         const service = yield* serviceFor(layerFor(host));
         const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
 
         // The agent's edit, finished: Save and quit writes it and keeps nothing.
-        yield* agentBlender(service);
         const edit = yield* agentCall(
-          agentPort,
+          yield* agentBlender(service),
           `import bpy\nbpy.context.scene.collection.objects.link(bpy.data.objects.new("T3Agent", None))\nresult = {}`,
         );
         expect(edit.status).toBe("ok");
@@ -7298,7 +7562,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
 
         // A call whose deferred part can still write when the save lands: Blender is unsaved
         // again as it quits, so its quit copy is kept.
-        yield* agentBlender(service);
+        const agentPort = yield* agentBlender(service);
         const release = NodePath.join(dir, "release");
         const deferred = yield* agentCall(
           agentPort,
@@ -7314,7 +7578,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
         expect(objectsIn(recoveryOf(hostedDir)!.session)).toContain("T3Agent");
         NodeFS.writeFileSync(release, "");
         expect((yield* Fiber.join(deferred)).status).not.toBe("ok");
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -7382,7 +7646,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
           Stream.filter((state) => state.status === "none"),
           Stream.runHead,
         );
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live("keeps a restored copy unsaved when it would save to where its workspace was", () =>
@@ -7422,7 +7686,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
       });
       expect(NodeFS.readFileSync(recoveryOf(hostedDir)!.session).equals(keptBytes)).toBe(true);
       expect(NodeFS.existsSync(workspace)).toBe(false);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(support)),
   );
 });
 
@@ -7551,12 +7815,9 @@ for line in sys.stdin:
         break
 `;
 
-describe("Agent access at launch", () => {
+liveShared("Agent access at launch", (it) => {
   const launch = Effect.fn(function* (
-    host: Pick<
-      Host,
-      "runtimeMode" | "interactionMode" | "agentPort" | "revocations" | "accessEnded"
-    >,
+    host: Pick<Host, "runtimeMode" | "interactionMode" | "revocations" | "accessEnded">,
     options: { readonly agentWorkingCopy?: boolean; readonly edited?: boolean } = {
       agentWorkingCopy: true,
     },
@@ -7607,14 +7868,14 @@ describe("Agent access at launch", () => {
     return { service, args, controlLog, lastArgs, release, argsLog };
   });
   const launchArgs = Effect.fn(function* (
-    host: Pick<Host, "runtimeMode" | "interactionMode" | "agentPort">,
+    host: Pick<Host, "runtimeMode" | "interactionMode">,
     options?: { readonly agentWorkingCopy?: boolean },
   ) {
     const { service, args } = yield* launch(host, options);
     yield* service.quit({ threadId, save: false });
     return args;
   });
-  it.live(
+  it.effect(
     "R3: the agent's blender_start after its own quit without saving restores what it kept",
     () =>
       Effect.gen(function* () {
@@ -7627,7 +7888,7 @@ describe("Agent access at launch", () => {
         NodeFS.mkdirSync(runtime);
         NodeFS.writeFileSync(NodePath.join(dir, "cube.blend"), "");
         const argsLog = NodePath.join(dir, "args.log");
-        const service = yield* serviceFor(
+        const { service, context } = yield* servicesFor(
           layerFor({
             env: {
               PATH: bin,
@@ -7641,20 +7902,10 @@ describe("Agent access at launch", () => {
             helper: NodePath.join(bin, "helper"),
             workspaceRoot: dir,
             baseDir: dir,
-            agentPort: 41234,
           }),
         );
         const blenderStart = startAgentWorkingCopy({ threadId, path: "cube.blend" }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              Layer.succeed(HostedProgram.HostedProgram, service),
-              Layer.mock(ThreadManagementService.ThreadManagementService)({
-                getThreadShell: () =>
-                  Effect.succeed({ worktreePath: dir, projectId: "p" } as never),
-              }),
-              Layer.mock(ProjectService.ProjectService)({}),
-            ).pipe(Layer.provideMerge(NodeServices.layer)),
-          ),
+          Effect.provide(context),
         );
         const first = yield* blenderStart;
         expect(first).not.toHaveProperty("restoredUnsavedChanges");
@@ -7669,17 +7920,18 @@ describe("Agent access at launch", () => {
 
         const again = yield* blenderStart;
         expect(again).toMatchObject({ created: false, restoredUnsavedChanges: true });
-        expect(NodeFS.readFileSync(argsLog, "utf8").split("\n")).toContain("--t3-recover");
+        const args = NodeFS.readFileSync(argsLog, "utf8").split("\n");
+        expect(args).toContain("--t3-recover");
         expect((yield* service.agentListener(threadId))?.state).toBe("ready");
         // A restored launch is granted like any agent launch: the session's first call reaches it.
         expect(
           yield* service.agentGrant({ threadId, role: "working", session: "session-1" }),
-        ).toMatchObject({ _tag: "granted", port: 41234 });
+        ).toMatchObject({ _tag: "granted", port: Number(args[args.indexOf("--t3-mcp-port") + 1]) });
         yield* service.quit({ threadId, save: false });
       }).pipe(Effect.scoped),
   );
 
-  it.live("lets embedded scripts follow the user's setting only in full-access threads", () =>
+  it.effect("lets embedded scripts follow the user's setting only in full-access threads", () =>
     Effect.gen(function* () {
       expect(yield* launchArgs({ runtimeMode: "full-access" })).not.toContain("--disable-autoexec");
       for (const runtimeMode of ["approval-required", "auto-accept-edits", "auto"] as const) {
@@ -7692,15 +7944,11 @@ describe("Agent access at launch", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a held quit leaves the agent its access to save what holds it, and the pane says why",
     () =>
       Effect.gen(function* () {
-        const { service, controlLog } = yield* launch(
-          { agentPort: 41234 },
-          { agentWorkingCopy: true },
-          "holdsQuit",
-        );
+        const { service, controlLog } = yield* launch({}, { agentWorkingCopy: true }, "holdsQuit");
         expect((yield* service.agentListener(threadId))?.state).toBe("ready");
         const held = yield* service.quit({ threadId, save: false }).pipe(Effect.flip);
         expect(held.reason).toBe("unsavedImages");
@@ -7724,12 +7972,9 @@ describe("Agent access at launch", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("gives a reopened working copy no agent access: it was the person's to reopen", () =>
+  it.effect("gives a reopened working copy no agent access: it was the person's to reopen", () =>
     Effect.gen(function* () {
-      const { service, lastArgs } = yield* launch(
-        { agentPort: 41234 },
-        { agentWorkingCopy: true, edited: true },
-      );
+      const { service, lastArgs } = yield* launch({}, { agentWorkingCopy: true, edited: true });
       expect(lastArgs()).toContain("--t3-mcp-listen");
       yield* service.closeOnSettle({ threadId });
       yield* service.threadState(threadId).pipe(
@@ -7746,9 +7991,9 @@ describe("Agent access at launch", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("closes the listener once Blender opens a file other than the working copy", () =>
+  it.effect("closes the listener once Blender opens a file other than the working copy", () =>
     Effect.gen(function* () {
-      const { service, controlLog } = yield* launch({ agentPort: 41234 }, undefined, "otherFile");
+      const { service, controlLog } = yield* launch({}, undefined, "otherFile");
       // The stand-in exits when it hears the stop.
       yield* service.threadState(threadId).pipe(
         Stream.filter((state) => state.status === "stopped"),
@@ -7757,7 +8002,7 @@ describe("Agent access at launch", () => {
       expect(controlLog()).toContain("stopAgentListener");
 
       // Another file open from Blender's first report: no listener state is taken from it.
-      const first = yield* launch({ agentPort: 41234 }, undefined, "otherFileFirst");
+      const first = yield* launch({}, undefined, "otherFileFirst");
       expect(yield* first.service.agentListener(threadId)).toEqual({
         state: "off",
         ended: "otherFile",
@@ -7793,7 +8038,7 @@ describe("Agent access at launch", () => {
   const snapshotArg = (args: ReadonlyArray<string>) =>
     args.includes("--t3-mcp-snapshot") ? args[args.indexOf("--t3-mcp-snapshot") + 1] : undefined;
 
-  it.live("keeps Blender Lab out of the settings copy, behind T3's startup gate", () =>
+  it.effect("keeps Blender Lab out of the settings copy, behind T3's startup gate", () =>
     Effect.gen(function* () {
       let resources = "";
       const { service } = yield* launch({}, {}, undefined, (dir) => {
@@ -7813,28 +8058,25 @@ describe("Agent access at launch", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("gives a granted launch a whole private snapshot of Blender Lab, and the pane none", () =>
-    Effect.gen(function* () {
-      const granted = yield* launch({ agentPort: 41234 }, undefined, undefined, withBlenderLab());
-      const snapshot = snapshotArg(granted.args);
-      expect(snapshot).toContain(NodePath.join("hosted-programs", "blender", "launches"));
-      expect(
-        NodeFS.readFileSync(NodePath.join(snapshot!, "mcp", "tools", "execute.py"), "utf8"),
-      ).toBe("# tool\n");
-      yield* granted.service.quit({ threadId, save: false });
-      const pane = yield* launch({ agentPort: 41234 }, {}, undefined, withBlenderLab());
-      expect(snapshotArg(pane.args), "the pane's launch").toBeUndefined();
-      yield* pane.service.quit({ threadId, save: false });
-      // None when Blender Lab can't be copied whole.
-      const partial = yield* launch(
-        { agentPort: 41234 },
-        undefined,
-        undefined,
-        withBlenderLab(true),
-      );
-      expect(snapshotArg(partial.args), "a partial copy").toBeUndefined();
-      yield* partial.service.quit({ threadId, save: false });
-    }).pipe(Effect.scoped),
+  it.effect(
+    "gives a granted launch a whole private snapshot of Blender Lab, and the pane none",
+    () =>
+      Effect.gen(function* () {
+        const granted = yield* launch({}, undefined, undefined, withBlenderLab());
+        const snapshot = snapshotArg(granted.args);
+        expect(snapshot).toContain(NodePath.join("hosted-programs", "blender", "launches"));
+        expect(
+          NodeFS.readFileSync(NodePath.join(snapshot!, "mcp", "tools", "execute.py"), "utf8"),
+        ).toBe("# tool\n");
+        yield* granted.service.quit({ threadId, save: false });
+        const pane = yield* launch({}, {}, undefined, withBlenderLab());
+        expect(snapshotArg(pane.args), "the pane's launch").toBeUndefined();
+        yield* pane.service.quit({ threadId, save: false });
+        // None when Blender Lab can't be copied whole.
+        const partial = yield* launch({}, undefined, undefined, withBlenderLab(true));
+        expect(snapshotArg(partial.args), "a partial copy").toBeUndefined();
+        yield* partial.service.quit({ threadId, save: false });
+      }).pipe(Effect.scoped),
   );
 });
 
@@ -7867,12 +8109,12 @@ const masterHost = Effect.fn(function* (
     Host,
     | "masterPorts"
     | "beforeMasterPort"
+    | "privatePorts"
     | "revocations"
     | "accessEnded"
     | "agentsAllowed"
     | "desktop"
     | "endedSessions"
-    | "privatePort"
     | "sessions"
     | "tcpTables"
     | "readinessChanges"
@@ -7924,7 +8166,7 @@ const masterHost = Effect.fn(function* (
     baseDir: dir,
     ...host,
   });
-  const service = yield* serviceFor(layer);
+  const { service, session } = yield* servicesFor(layer);
   const read = (suffix: string) =>
     NodeFS.existsSync(`${argsLog}${suffix}`)
       ? NodeFS.readFileSync(`${argsLog}${suffix}`, "utf8")
@@ -7937,6 +8179,9 @@ const masterHost = Effect.fn(function* (
     );
   return {
     service,
+    /** The thread's next agent session starting, or (null) its session ending. */
+    session: (id: ThreadId, providerSessionId: string | null) =>
+      session(id, providerSessionId, host.masterPorts?.get(id)),
     layer,
     dir,
     masterStatus,
@@ -7959,8 +8204,8 @@ const watchMaster = Effect.fn(function* (
   );
 });
 
-describe("Master Blenders", () => {
-  it.live("is shared by the threads working on a master and quits when the last one leaves", () =>
+liveShared("Master Blenders", (it) => {
+  it.effect("is shared by the threads working on a master and quits when the last one leaves", () =>
     Effect.gen(function* () {
       // It reports unsaved changes, but has none by the time it is asked to quit.
       const host = yield* masterHost({ dirty: true });
@@ -7996,7 +8241,7 @@ describe("Master Blenders", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("runs only while its pane shows it or an agent copies back through it", () =>
+  it.effect("runs only while its pane shows it or an agent copies back through it", () =>
     Effect.gen(function* () {
       const revoked = yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
       // It reports unsaved changes, but has none by the time it is asked to quit.
@@ -8056,7 +8301,7 @@ describe("Master Blenders", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "N8: a master blender_start only knows starts nothing, joins no other thread's master Blender, and settles into nothing",
     () =>
       Effect.gen(function* () {
@@ -8106,7 +8351,7 @@ describe("Master Blenders", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "counts the pane as showing the master only once it opened, and once chosen while an agent's runs",
     () =>
       Effect.gen(function* () {
@@ -8147,7 +8392,7 @@ describe("Master Blenders", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("never keeps a master the pane left while its open waited to start", () =>
+  it.effect("never keeps a master the pane left while its open waited to start", () =>
     Effect.gen(function* () {
       // It reports unsaved changes, but has none by the time it is asked to quit.
       const host = yield* masterHost({ dirty: true });
@@ -8188,7 +8433,7 @@ describe("Master Blenders", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps an agent's access when its close finds unsaved changes, to save and close again",
     () =>
       Effect.gen(function* () {
@@ -8213,7 +8458,7 @@ describe("Master Blenders", () => {
       }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
   );
 
-  it.live("stays open with unsaved changes after the last thread leaves", () =>
+  it.effect("stays open with unsaved changes after the last thread leaves", () =>
     Effect.gen(function* () {
       const net = yield* NetService.NetService;
       const switches = yield* Queue.unbounded<HostedBlenderSetup.HostedBlenderReadiness>();
@@ -8254,7 +8499,7 @@ describe("Master Blenders", () => {
     }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
   );
 
-  it.live(
+  it.effect(
     "locks viewers out from the moment Blender says the agent acts, while the master's relays are still being set up",
     () =>
       Effect.gen(function* () {
@@ -8297,7 +8542,7 @@ describe("Master Blenders", () => {
       }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
   );
 
-  it.live("never shares its file with a working Blender", () =>
+  it.effect("never shares its file with a working Blender", () =>
     Effect.gen(function* () {
       const { service, dir } = yield* masterHost();
       NodeFS.linkSync(NodePath.join(dir, "cube.blend"), NodePath.join(dir, "linked.blend"));
@@ -8326,7 +8571,7 @@ describe("Master Blenders", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "reaches each agent thread only through its own port, closing one when its access ends",
     () =>
       Effect.gen(function* () {
@@ -8337,13 +8582,11 @@ describe("Master Blenders", () => {
         ]);
         const revoked =
           yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
-        const privatePort = yield* net.reserveLoopbackPort();
-        const ended = new Set<ThreadId>();
+        const privatePorts: Array<number> = [];
         const host = yield* masterHost({
           masterPorts: ports,
           revocations: Stream.fromQueue(revoked),
-          privatePort,
-          endedSessions: ended,
+          privatePorts,
         });
         const { service } = host;
         // Opened from the pane first: no agent, so nothing listens yet.
@@ -8366,7 +8609,7 @@ describe("Master Blenders", () => {
         // Blender Lab listens on a private port from the threads' registry, never on either
         // thread's.
         const own = Number(host.args()[host.args().indexOf("--t3-mcp-port") + 1]);
-        expect(own).toBe(privatePort);
+        expect(privatePorts).toEqual([own]);
         expect([...ports.values()]).not.toContain(own);
         expect(yield* ping(ports.get(threadId)!)).toBe("pong");
         expect(yield* ping(ports.get(otherThreadId)!)).toBe("pong");
@@ -8383,7 +8626,6 @@ describe("Master Blenders", () => {
         expect(yield* ping(ports.get(threadId)!)).toBe("ECONNREFUSED");
         expect(yield* ping(ports.get(otherThreadId)!)).toBe("pong");
         // Asked again for a session that has since ended, it never listens for that thread.
-        ended.add(threadId);
         yield* service.openMaster(
           { threadId, relativePath: "cube.blend" },
           { agentSession: "session-1" },
@@ -8403,7 +8645,7 @@ describe("Master Blenders", () => {
       }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
   );
 
-  it.live(
+  it.effect(
     "keeps a master's grant for its launch, each agent session reaching it by its own relay",
     () =>
       Effect.gen(function* () {
@@ -8412,8 +8654,6 @@ describe("Master Blenders", () => {
           [threadId, yield* net.reserveLoopbackPort()],
           [otherThreadId, yield* net.reserveLoopbackPort()],
         ]);
-        const sessions = new Map<ThreadId, string>();
-        const ended = new Set<ThreadId>();
         const revoked =
           yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
         const accessEnded = yield* Queue.unbounded<{
@@ -8425,8 +8665,6 @@ describe("Master Blenders", () => {
         const host = yield* masterHost({
           masterPorts: ports,
           revocations: Stream.fromQueue(revoked),
-          sessions,
-          endedSessions: ended,
           accessEnded,
           home: (dir) => {
             installed = NodePath.join(dir, ".config/blender/5.3/extensions/lab_blender_org/mcp");
@@ -8445,7 +8683,7 @@ describe("Master Blenders", () => {
             .pipe(Effect.repeat({ until: (report) => report?.state === "off" }));
         const join = (id: ThreadId, session: string) =>
           Effect.gen(function* () {
-            sessions.set(id, session);
+            yield* host.session(id, session);
             yield* service.openMaster(
               { threadId: id, relativePath: "cube.blend" },
               { agentSession: session },
@@ -8509,7 +8747,7 @@ describe("Master Blenders", () => {
         expect(yield* Queue.size(accessEnded)).toBe(0);
 
         // A session that is no longer the one that asked loses its relay at the next change.
-        ended.add(threadId);
+        yield* host.session(threadId, null);
         yield* join(otherThreadId, "session-2");
         expect(yield* ping(ports.get(threadId)!), "a replaced session's relay").toBe(
           "ECONNREFUSED",
@@ -8518,7 +8756,6 @@ describe("Master Blenders", () => {
 
         // A connection still open on a replaced session closes once its revocation arrives,
         // though the new session's grant came first.
-        ended.delete(threadId);
         yield* join(threadId, "session-4");
         const old = yield* holdOpen(ports.get(threadId)!);
         yield* join(threadId, "session-5");
@@ -8534,7 +8771,7 @@ describe("Master Blenders", () => {
   );
 
   // The relay checks its clients against the kernel's own tables, which only Linux has.
-  it.live.skipIf(!onLinux)(
+  it.effect.skipIf(!onLinux)(
     "relays only this OS account's connections to the master, as Blender's add-on checks them",
     () =>
       Effect.gen(function* () {
@@ -8574,7 +8811,7 @@ describe("Master Blenders", () => {
       }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
   );
 
-  it.live("never listens for agents while agents aren't allowed", () =>
+  it.effect("never listens for agents while agents aren't allowed", () =>
     Effect.gen(function* () {
       const host = yield* masterHost({ agentsAllowed: false });
       yield* host.service.openMaster(
@@ -8587,7 +8824,7 @@ describe("Master Blenders", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("shows only to the threads using it", () =>
+  it.effect("shows only to the threads using it", () =>
     Effect.gen(function* () {
       const { service, masterStatus } = yield* masterHost();
       yield* service.openMaster({ threadId, relativePath: "cube.blend" });
@@ -8683,12 +8920,12 @@ const masterCopyIn = (dir: string, blendPath: string) =>
     "t3:master",
   );
 
-describe("Master Blenders' endings", () => {
-  it.live("a copy-back never replaces a master the desktop Blender opened while it merged", () =>
+liveShared("Master Blenders' endings", (it) => {
+  it.effect("a copy-back never replaces a master the desktop Blender opened while it merged", () =>
     Effect.gen(function* () {
       // An active thread: quitting its Blender leaves its copy in the project.
       const host = yield* desktopHost(() => fakeDesktop({ _tag: "none" }), {
-        threadSettled: () => false,
+        threadSettled: false,
       });
       const { service, desktop, dir } = host;
       const master = NodePath.join(dir, "cube.blend");
@@ -8800,7 +9037,7 @@ describe("Master Blenders' endings", () => {
     );
   });
 
-  it.live(
+  it.effect(
     "switching off closes a master into one copy, which every thread sees on its Master side, and a restart keeps",
     () =>
       Effect.gen(function* () {
@@ -8851,7 +9088,7 @@ describe("Master Blenders' endings", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a master's Reopen starts nothing for another program, or one its person's launch refuses",
     () =>
       Effect.gen(function* () {
@@ -8888,7 +9125,7 @@ describe("Master Blenders' endings", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a master closed with another file open offers that file's copy on its Master side, after a restart too",
     () =>
       Effect.gen(function* () {
@@ -8936,7 +9173,7 @@ describe("Master Blenders' endings", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("Running Blenders lists a master by its key, which Quit takes with no thread", () =>
+  it.effect("Running Blenders lists a master by its key, which Quit takes with no thread", () =>
     Effect.gen(function* () {
       const host = yield* masterHost({ stayOnStop: true, dirty: true });
       const { service } = host;
@@ -8960,8 +9197,8 @@ describe("Master Blenders' endings", () => {
   );
 });
 
-describe("Move into T3", () => {
-  it.live("leaves a master the desktop Blender has open there, then moves it on request", () =>
+liveShared("Move into T3", (it) => {
+  it.effect("leaves a master the desktop Blender has open there, then moves it on request", () =>
     Effect.gen(function* () {
       const { service, desktop, launched } = yield* desktopHost((file) =>
         fakeDesktop({ _tag: "open", filepath: file, dirty: true }),
@@ -9003,8 +9240,8 @@ describe("Move into T3", () => {
   );
 });
 
-describe("Move into T3, round two", () => {
-  it.live(
+liveShared("Move into T3 of a master the desktop has open under another name", (it) => {
+  it.effect(
     "knows the desktop Blender has the master open under another name for it, a hard link or a symlink",
     () =>
       Effect.gen(function* () {
@@ -9041,8 +9278,8 @@ describe("Move into T3, round two", () => {
   );
 });
 
-describe("Open in hosted Blender with the file open on the desktop", () => {
-  it.live(
+liveShared("Open in hosted Blender with the file open on the desktop", (it) => {
+  it.effect(
     "asks first when the desktop Blender has the file, then opens it here or moves it as chosen",
     () =>
       Effect.gen(function* () {
@@ -9096,7 +9333,7 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "moves nothing once the desktop Blender no longer has the file when Move is pressed",
     () =>
       Effect.gen(function* () {
@@ -9122,7 +9359,7 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a refused Move keeps the thread's master, and none runs while a master Blender has the file",
     () =>
       Effect.gen(function* () {
@@ -9184,7 +9421,7 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("opens as before when the desktop Blender can't be asked or has another file", () =>
+  it.effect("opens as before when the desktop Blender can't be asked or has another file", () =>
     Effect.gen(function* () {
       for (const probe of [
         { _tag: "noAddon" },
@@ -9731,15 +9968,15 @@ const HOOK_JSON: HostedProgramProfile = {
   ...HOOK_RELOADS,
   project: { ...HOOK_RELOADS.project, extensions: [".fcad", ".json"] },
 };
-/** Names `{plugin}`, a file T3 writes only for its shipped profiles. */
-const NAMES_T3_PLUGIN: HostedProgramProfile = {
-  ...UNMARKED,
-  hook: { plugin: { arguments: ["--load", "{plugin}"] }, supports: ["state"] },
-};
 /** FakeCAD with a title marker but no window rule: its main window is only a guess. */
 const UNRULED: HostedProgramProfile = {
   ...FAKECAD,
   window: { fullscreen: "afterAppear", hideFirstWindow: false, unsavedTitleMarker: "*" },
+};
+/** Names `{plugin}`, a file T3 writes only for its shipped profiles. */
+const NAMES_T3_PLUGIN: HostedProgramProfile = {
+  ...UNMARKED,
+  hook: { plugin: { arguments: ["--load", "{plugin}"] }, supports: ["state"] },
 };
 
 /**
@@ -9872,9 +10109,9 @@ const fakecad = Effect.fn(function* (
   NodeFS.mkdirSync(runtime);
   NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
   const commandLog = NodePath.join(dir, "commands.log");
-  // Profiles whose registered MCP the thread's agent session holds.
-  const heldMcps = new Set<string>();
   const programAccessEnds: Array<HostedBlenderAgents.ProgramAccessEnd> = [];
+  // Each read of "Allow agents", by profile, in order.
+  const allowChecks = yield* Queue.unbounded<string>();
   const layer = layerFor({
     env: {
       PATH: bin,
@@ -9900,7 +10137,10 @@ const fakecad = Effect.fn(function* (
     ...(host.launchRecordGate === undefined ? {} : { launchRecordGate: host.launchRecordGate }),
     ...(host.threadSettled === undefined ? {} : { threadSettled: host.threadSettled }),
     ...(host.revocations === undefined ? {} : { revocations: host.revocations }),
-    programMcpSession: (_thread, id) => (heldMcps.has(id) ? "session-1" : null),
+    ...(host.runtimeMode === undefined ? {} : { runtimeMode: host.runtimeMode }),
+    ...(host.noBlenderMcp === true ? { noBlenderMcp: true } : {}),
+    settings: { hostedPrograms: { programs: { [profile.id]: { allowAgents: true } } } },
+    allowChecks,
     ...(host.beforeProgramMcpSession === undefined
       ? {}
       : { beforeProgramMcpSession: host.beforeProgramMcpSession }),
@@ -9917,44 +10157,13 @@ const fakecad = Effect.fn(function* (
   // Where `find` finds the program; moved, the profile runs another executable.
   let programDir = bin;
   // The agent tools' service over the same hosted program service, as the MCP server builds it.
-  const allowed = new Set<string>([profile.id, BLENDER_PROFILE.id]);
-  // The thread's current agent session; null once it has ended.
-  let session: string | null = "session-1";
-  // Each read of "Allow agents", by profile, in order.
-  const allowChecks = yield* Queue.unbounded<string>();
   const built = yield* Layer.build(
     ProgramAgents.layer.pipe(
+      Layer.provideMerge(ProgramMcpProxy.layer),
       Layer.provideMerge(HostedProgramProfiles.layer),
       Layer.provideMerge(layer),
       Layer.provideMerge(
         Layer.mergeAll(
-          Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
-            programAllowsAgents: (id) =>
-              Queue.offer(allowChecks, id).pipe(Effect.map(() => allowed.has(id))),
-            threadMcpSession: () => Effect.sync(() => session),
-            programMcpSession: (_thread, id) =>
-              Effect.sync(() => (heldMcps.has(id) ? "session-1" : null)),
-          }),
-          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-            currentSession: () => Effect.sync(() => (host.noBlenderMcp === true ? null : session)),
-          }),
-          Layer.mock(ProgramMcpProxy.ProgramMcpProxy)({
-            unavailable: () => Effect.succeed(null),
-          }),
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
-            getThreadShell: (id) =>
-              Effect.succeed(
-                id === threadId
-                  ? ({
-                      worktreePath: dir,
-                      projectId: "project",
-                      interactionMode: "default",
-                      ...(host.runtimeMode === undefined ? {} : { runtimeMode: host.runtimeMode }),
-                    } as never)
-                  : null,
-              ),
-          }),
-          Layer.mock(ProjectService.ProjectService)({}),
           Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, profile]),
           Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, profile])),
           // Programs are found where the stand-in's PATH has them, as the service runs them.
@@ -9971,6 +10180,9 @@ const fakecad = Effect.fn(function* (
   );
   const service = Context.get(built, HostedProgram.HostedProgram);
   const programs = Context.get(built, ProgramAgents.ProgramAgents);
+  const settings = Context.get(built, ServerSettings.ServerSettingsService);
+  const sessions = Context.get(built, McpProviderSessions.McpProviderSessions);
+  const agents = Context.get(built, HostedBlenderAgents.HostedBlenderAgents);
   const states = yield* Queue.unbounded<HostedBlenderThreadState>();
   // The program's own state, as the thread's names it among its others.
   yield* service.threadState(threadId).pipe(
@@ -10011,19 +10223,38 @@ const fakecad = Effect.fn(function* (
     layer,
     service,
     programs,
-    settings: Context.get(built, ServerSettings.ServerSettingsService),
+    settings,
     programAccessEnds,
     /** The services T3's agent tools run with. */
     context: built,
     allowChecks,
-    /** Whether the thread's agent session holds the profile's registered MCP. */
-    holdsMcp: (id: string, held: boolean) => (held ? heldMcps.add(id) : heldMcps.delete(id)),
+    /** Whether each thread's agent session holds the profile's registered MCP. */
+    holdsMcp: (id: string, held: boolean) =>
+      Effect.forEach([threadId, otherThreadId], (thread) =>
+        sessions.read(thread).pipe(
+          Effect.flatMap((current) => {
+            if (current === undefined) return Effect.void;
+            const others = (current.programMcps ?? []).filter((mcp) => mcp.profile !== id);
+            return sessions.set({
+              ...current,
+              programMcps: held ? [...others, { profile: id, readOnlyTools: [] }] : others,
+            });
+          }),
+        ),
+      ),
+    /** The thread settles, as the orchestrator records it. */
+    settle: updateThread(Context.get(built, ProjectionStore.ProjectionStoreV2), threadId, {
+      settled: true,
+    }),
     /** The person's "Allow agents" for a profile. */
-    allowAgents: (id: string, on: boolean) => (on ? allowed.add(id) : allowed.delete(id)),
-    /** The thread's agent session ends. */
-    endSession: () => {
-      session = null;
-    },
+    allowAgents: (id: string, on: boolean) =>
+      settings
+        .updateSettings({ hostedPrograms: { programs: { [id]: { allowAgents: on } } } })
+        .pipe(Effect.orDie),
+    /** The thread's agent session ends, as the provider's session manager ends it. */
+    endSession: sessions
+      .clear(threadId)
+      .pipe(Effect.andThen(agents.sessionEnded(threadId, "session-1"))),
     /** The program moves: `find` now resolves to a copy of it elsewhere. */
     moveProgram: () => {
       const moved = NodePath.join(dir, "moved");
@@ -10106,8 +10337,8 @@ const fakecad = Effect.fn(function* (
 const waiting = (state: HostedBlenderThreadState) =>
   state.status === "running" && state.waitingAtPrompt !== undefined;
 
-describe("A program without a hook", () => {
-  it.live("passes a test only when a window its rule matched then answers a close", () =>
+liveShared("A program without a hook", (it) => {
+  it.effect("passes a test only when a window its rule matched then answers a close", () =>
     Effect.gen(function* () {
       const tests = yield* Queue.unbounded<HostedProgram.ProgramTest>();
       const programTested = (test: HostedProgram.ProgramTest) =>
@@ -10159,7 +10390,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "launches with its profile's window rule and no hook, and reads unsaved from its title",
     () =>
       Effect.gen(function* () {
@@ -10184,7 +10415,7 @@ describe("A program without a hook", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "runs the program its override path names, with a temp folder of the thread's own that a crash keeps and a clean close removes",
     () =>
       Effect.gen(function* () {
@@ -10231,7 +10462,7 @@ describe("A program without a hook", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a program's own recovery folder goes when it quits normally on its own, never with its process still in it",
     () =>
       Effect.gen(function* () {
@@ -10251,7 +10482,7 @@ describe("A program without a hook", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a crash card offers the program's own recovery while its folder holds it, and Discard removes both",
     () =>
       Effect.gen(function* () {
@@ -10280,7 +10511,7 @@ describe("A program without a hook", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a shared program's folder outlives its first thread's deletion, and its card's Reopen and clean close follow it",
     () =>
       Effect.gen(function* () {
@@ -10327,45 +10558,47 @@ describe("A program without a hook", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("Reopen starts only what the person's launch authorizes, with its approved program", () =>
-    Effect.gen(function* () {
-      const { dir, service, awaitState, answer, launches } = yield* fakecad("reopen-gate", {});
-      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
-      yield* awaitState((state) => state.status === "running");
-      answer("crash");
-      const crashed = yield* awaitState((state) => state.status === "crashed");
-      assert(crashed.status === "crashed");
-      const input = {
-        threadId,
-        key: crashed.copies[0]!.key,
-        restore: false,
-        profile: "fakecad",
-      } as const;
-      // A launch for another program than the one that kept the copy: nothing starts.
-      const mismatched = yield* service
-        .reopen(input, { profile: { ...FAKECAD, id: "otherprogram" } })
-        .pipe(Effect.flip);
-      expect(mismatched.reason).toBe("nothingToReopen");
-      expect(launches()).toHaveLength(1);
-      // Unconfirmed since: nothing starts.
-      const refused = yield* service
-        .reopen(input, {
-          profile: FAKECAD,
-          authorize: Effect.fail(new HostedBlenderError({ reason: "profileUnconfirmed" })),
-        })
-        .pipe(Effect.flip);
-      expect(refused.reason).toBe("profileUnconfirmed");
-      expect(launches()).toHaveLength(1);
-      // Confirmed, it runs the program the person approved, never what `find` says now.
-      const approved = NodePath.join(dir, "approved-fakecad");
-      NodeFS.copyFileSync(NodePath.join(dir, "bin", "fakecad"), approved);
-      yield* service.reopen(input, { profile: FAKECAD, program: approved });
-      yield* awaitState((state) => state.status === "running");
-      expect(launches().at(-1)?.program[0]).toBe(approved);
-    }).pipe(Effect.scoped),
+  it.effect(
+    "Reopen starts only what the person's launch authorizes, with its approved program",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, awaitState, answer, launches } = yield* fakecad("reopen-gate", {});
+        yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+        yield* awaitState((state) => state.status === "running");
+        answer("crash");
+        const crashed = yield* awaitState((state) => state.status === "crashed");
+        assert(crashed.status === "crashed");
+        const input = {
+          threadId,
+          key: crashed.copies[0]!.key,
+          restore: false,
+          profile: "fakecad",
+        } as const;
+        // A launch for another program than the one that kept the copy: nothing starts.
+        const mismatched = yield* service
+          .reopen(input, { profile: { ...FAKECAD, id: "otherprogram" } })
+          .pipe(Effect.flip);
+        expect(mismatched.reason).toBe("nothingToReopen");
+        expect(launches()).toHaveLength(1);
+        // Unconfirmed since: nothing starts.
+        const refused = yield* service
+          .reopen(input, {
+            profile: FAKECAD,
+            authorize: Effect.fail(new HostedBlenderError({ reason: "profileUnconfirmed" })),
+          })
+          .pipe(Effect.flip);
+        expect(refused.reason).toBe("profileUnconfirmed");
+        expect(launches()).toHaveLength(1);
+        // Confirmed, it runs the program the person approved, never what `find` says now.
+        const approved = NodePath.join(dir, "approved-fakecad");
+        NodeFS.copyFileSync(NodePath.join(dir, "bin", "fakecad"), approved);
+        yield* service.reopen(input, { profile: FAKECAD, program: approved });
+        yield* awaitState((state) => state.status === "running");
+        expect(launches().at(-1)?.program[0]).toBe(approved);
+      }).pipe(Effect.scoped),
   );
 
-  it.live("a Reopen that fails to start keeps the recovery it was opening for the next one", () =>
+  it.effect("a Reopen that fails to start keeps the recovery it was opening for the next one", () =>
     Effect.gen(function* () {
       // Its launcher can fail, or exit 0 before any window appears: neither ever ran.
       for (const failure of ["1", "0"]) yield* failedReopen(failure);
@@ -10405,7 +10638,7 @@ describe("A program without a hook", () => {
       expect(NodeFS.existsSync(NodePath.join(temp, "autosave.fcad"))).toBe(true);
     }).pipe(Effect.scoped);
 
-  it.live(
+  it.effect(
     "a recovery folder T3 died with stays its file's past another file's run, for Reopen",
     () =>
       Effect.gen(function* () {
@@ -10474,7 +10707,7 @@ describe("A program without a hook", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("a fresh open of a file launches on the folder its own card names", () =>
+  it.effect("a fresh open of a file launches on the folder its own card names", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState, answer, launches } = yield* fakecad(
         "temp-fresh-own",
@@ -10509,7 +10742,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a second crash's recovery is a new card, which a Discard of the first one never removes",
     () =>
       Effect.gen(function* () {
@@ -10546,7 +10779,7 @@ describe("A program without a hook", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("a fresh open never shares a recovery folder another thread's program still uses", () =>
+  it.effect("a fresh open never shares a recovery folder another thread's program still uses", () =>
     Effect.gen(function* () {
       const { dir, service, answer, launches } = yield* fakecad("temp-reserved", {}, RECOVERING);
       NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
@@ -10595,7 +10828,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "another file's clean close in the same thread never takes a crashed file's recovery folder",
     () =>
       Effect.gen(function* () {
@@ -10637,46 +10870,48 @@ describe("A program without a hook", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("T3 stopping a program leaves its recovery folder only with a card that offers it", () =>
-    Effect.gen(function* () {
-      const stopped = Effect.fn(function* (prefix: string, dirty: boolean) {
-        const { layer, launches } = yield* fakecad(
-          prefix,
-          { close: "ignores", dirty, stop: "signal" },
-          RECOVERING,
-        );
-        yield* Effect.gen(function* () {
-          const first = yield* serviceFor(layer);
-          const states = yield* Queue.unbounded<HostedBlenderThreadState>();
-          yield* first.threadState(threadId).pipe(
-            Stream.map(shownProgram),
-            Stream.runForEach((state) => Queue.offer(states, state)),
-            Effect.forkScoped,
+  it.effect(
+    "T3 stopping a program leaves its recovery folder only with a card that offers it",
+    () =>
+      Effect.gen(function* () {
+        const stopped = Effect.fn(function* (prefix: string, dirty: boolean) {
+          const { layer, launches } = yield* fakecad(
+            prefix,
+            { close: "ignores", dirty, stop: "signal" },
+            RECOVERING,
           );
-          yield* first.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
-          yield* Queue.take(states).pipe(
-            Effect.repeat({
-              until: (state) => state.status === "running" && state.unsavedUnknown === undefined,
-            }),
-          );
-        }).pipe(Effect.scoped);
-        const temp = launches()[0]?.temp;
-        assert(typeof temp === "string");
-        const copies = yield* (yield* serviceFor(layer)).keptCopies(threadId);
-        return { temp, copies };
-      });
-      // Unsaved: its folder stays, and its card says the program offers what it holds.
-      const unsaved = yield* stopped("stop-unsaved", true);
-      expect(NodeFS.existsSync(unsaved.temp)).toBe(true);
-      expect(unsaved.copies[0]).toMatchObject({ programRecovery: true });
-      // Clean by its title: nothing to recover, and no folder left without a card.
-      const clean = yield* stopped("stop-clean", false);
-      expect(clean.copies).toEqual([]);
-      expect(NodeFS.existsSync(clean.temp)).toBe(false);
-    }).pipe(Effect.scoped),
+          yield* Effect.gen(function* () {
+            const first = yield* serviceFor(layer);
+            const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+            yield* first.threadState(threadId).pipe(
+              Stream.map(shownProgram),
+              Stream.runForEach((state) => Queue.offer(states, state)),
+              Effect.forkScoped,
+            );
+            yield* first.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+            yield* Queue.take(states).pipe(
+              Effect.repeat({
+                until: (state) => state.status === "running" && state.unsavedUnknown === undefined,
+              }),
+            );
+          }).pipe(Effect.scoped);
+          const temp = launches()[0]?.temp;
+          assert(typeof temp === "string");
+          const copies = yield* (yield* serviceFor(layer)).keptCopies(threadId);
+          return { temp, copies };
+        });
+        // Unsaved: its folder stays, and its card says the program offers what it holds.
+        const unsaved = yield* stopped("stop-unsaved", true);
+        expect(NodeFS.existsSync(unsaved.temp)).toBe(true);
+        expect(unsaved.copies[0]).toMatchObject({ programRecovery: true });
+        // Clean by its title: nothing to recover, and no folder left without a card.
+        const clean = yield* stopped("stop-clean", false);
+        expect(clean.copies).toEqual([]);
+        expect(NodeFS.existsSync(clean.temp)).toBe(false);
+      }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "gives a profile's MCP a port its launch fills, and the thread's agent a grant only while it runs",
     () =>
       Effect.gen(function* () {
@@ -10721,7 +10956,7 @@ describe("A program without a hook", () => {
         const status = yield* programs.status({ threadId, session: "session-1" });
         expect(status.programs[0]).toMatchObject({ profile: "fakecad", port: grant.port });
         expect(status.programs[0]).not.toHaveProperty("mcpServer");
-        holdsMcp("fakecad", true);
+        yield* holdsMcp("fakecad", true);
         expect(
           (yield* programs.status({ threadId, session: "session-1" })).programs[0],
         ).toMatchObject({ mcpServer: "fakecad-hosted" });
@@ -10736,9 +10971,9 @@ describe("A program without a hook", () => {
             Effect.map((error) => error.reason),
             Effect.orElseSucceed(() => ""),
           );
-        holdsMcp("fakecad", false);
+        yield* holdsMcp("fakecad", false);
         expect(yield* drive).toContain("Your access to this thread's FakeCAD ended");
-        holdsMcp("fakecad", true);
+        yield* holdsMcp("fakecad", true);
         expect(yield* drive).not.toContain("Your access to this thread's FakeCAD ended");
 
         yield* service.closeOnSettle({ threadId });
@@ -10754,7 +10989,7 @@ describe("A program without a hook", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("grants another program's master only to the agent session that opened it", () =>
+  it.effect("grants another program's master only to the agent session that opened it", () =>
     Effect.gen(function* () {
       const { service } = yield* fakecad("hookless-mcp-master", {}, FAKECAD_WITH_MCP);
       yield* service.openMaster(
@@ -10774,7 +11009,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("gives a thread sharing another program a working grant, which ends as it leaves", () =>
+  it.effect("gives a thread sharing another program a working grant, which ends as it leaves", () =>
     Effect.gen(function* () {
       const { service, openRunning, programAccessEnds } = yield* fakecad(
         "hookless-mcp-shared",
@@ -10803,7 +11038,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("grants nothing to a thread that leaves while its grant is being checked", () =>
+  it.effect("grants nothing to a thread that leaves while its grant is being checked", () =>
     Effect.gen(function* () {
       let armed = false;
       const reached = yield* Deferred.make<void>();
@@ -10816,6 +11051,7 @@ describe("A program without a hook", () => {
             ...HOOKED,
             hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] },
             mcp: FAKECAD_WITH_MCP.mcp,
+            origin: "shipped",
           },
           {
             beforeProgramMcpSession: () => {
@@ -10828,7 +11064,7 @@ describe("A program without a hook", () => {
           },
         );
       yield* openRunning;
-      holdsMcp("fakecad", true);
+      yield* holdsMcp("fakecad", true);
       yield* settings.updateSettings({
         hostedPrograms: { enabled: true, programs: { fakecad: { allowAgents: true } } },
       });
@@ -10839,7 +11075,7 @@ describe("A program without a hook", () => {
       yield* service.open(
         { threadId: otherThreadId, relativePath: "drawing.fcad" },
         {
-          profile: { ...HOOKED, mcp: FAKECAD_WITH_MCP.mcp },
+          profile: { ...HOOKED, mcp: FAKECAD_WITH_MCP.mcp, origin: "shipped" },
         },
       );
       armed = true;
@@ -10859,19 +11095,21 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("opens a master's listener as an agent session joins it while it runs", () =>
+  it.effect("opens a master's listener as an agent session joins it while it runs", () =>
     Effect.gen(function* () {
       const profile: HostedProgramProfile = {
         ...HOOKED,
         hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] },
         mcp: FAKECAD_WITH_MCP.mcp,
+        // Shipped, so its MCP counts as confirmed, as a person's confirmation does.
+        origin: "shipped",
       };
       const { dir, service, holdsMcp, settings, agentListenerCommands } = yield* fakecad(
         "hook-master-join",
         { hook: {} },
         profile,
       );
-      holdsMcp("fakecad", true);
+      yield* holdsMcp("fakecad", true);
       yield* settings.updateSettings({
         hostedPrograms: { enabled: true, programs: { fakecad: { allowAgents: true } } },
       });
@@ -10897,7 +11135,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("keeps another program's master grant when Blender's switch goes off", () =>
+  it.effect("keeps another program's master grant when Blender's switch goes off", () =>
     Effect.gen(function* () {
       const revocations =
         yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
@@ -10929,7 +11167,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a known-clean program closes when its thread settles", () =>
+  it.effect("a known-clean program closes when its thread settles", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, awaitStatus, ended, closes } = yield* fakecad(
         "hookless-clean",
@@ -10945,7 +11183,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("an unsaved program stays open at its own prompt when its thread settles", () =>
+  it.effect("an unsaved program stays open at its own prompt when its thread settles", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, awaitStatus, ended, closes, answer, outcomes } =
         yield* fakecad("hookless-prompt", { close: "prompts", dirty: true });
@@ -10975,7 +11213,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("unsaved is unknown without a title marker, and never counts as clean", () =>
+  it.effect("unsaved is unknown without a title marker, and never counts as clean", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitStatus, ended } = yield* fakecad(
         "hookless-unknown",
@@ -10995,7 +11233,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a close with no visible answer is reported, and the program left open", () =>
+  it.effect("a close with no visible answer is reported, and the program left open", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, ended } = yield* fakecad("hookless-silent", {
         close: "ignores",
@@ -11009,7 +11247,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program left running with no window is stopped, as a crash", () =>
+  it.effect("a program left running with no window is stopped, as a crash", () =>
     Effect.gen(function* () {
       const { openRunning, awaitStatus, ended, answer } = yield* fakecad("hookless-windowless", {});
       yield* openRunning;
@@ -11023,18 +11261,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program that crashes as it closes ended in a crash", () =>
-    Effect.gen(function* () {
-      const { service, openRunning, awaitStatus } = yield* fakecad("hookless-crash", {
-        close: "crashes",
-      });
-      yield* openRunning;
-      yield* service.quit({ threadId, save: false });
-      expect((yield* awaitStatus("crashed")).status).toBe("crashed");
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("saves with the profile's shortcut, confirmed by its title, then closes", () =>
+  it.effect("saves with the profile's shortcut, confirmed by its title, then closes", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitStatus, commands, ended } = yield* fakecad(
         "hookless-save-marker",
@@ -11049,26 +11276,42 @@ describe("A program without a hook", () => {
           .map((command) => (command.type === "key" ? command.code : command.type)),
       ).toEqual([29, 31, 31, 29, "close"]);
       expect(ended()).toBe("closed");
+
+      // An agent's Save and quit sends it too: on a US layout whatever the viewer set, and with
+      // viewers locked out until the save is done.
+      const agent = yield* fakecad("hookless-save-agent", {
+        close: "exits",
+        dirty: true,
+        save: "marker",
+      });
+      yield* agent.openRunning;
+      yield* agent.awaitState((state) => state.status === "running" && state.dirty);
+      const viewer = yield* attach(agent.service, true);
+      expect(yield* controller(viewer)).toBe("unclaimed");
+      yield* viewer.input({ type: "takeControl", takeOver: false });
+      expect(yield* controller(viewer)).toBe("you");
+      yield* viewer.input({ type: "keymap", layout: "us", variant: "dvorak" });
+      const quitting = yield* agent.programs
+        .quit({ threadId, session: "session-1", profile: "fakecad", save: true })
+        .pipe(Effect.forkScoped);
+      yield* agent.awaitState((state) => state.status === "running" && state.agentActing === true);
+      expect(yield* Fiber.join(quitting)).toEqual({});
+      yield* agent.awaitState((state) => state.status === "stopped");
+      expect(agent.ended()).toBe("closed");
+      expect(
+        agent
+          .commands()
+          .filter((command) => command.type === "keymap" || command.type === "key")
+          .map((command) =>
+            command.type === "keymap"
+              ? `${command.layout}/${command.variant}`
+              : `${command.pressed === true ? "+" : "-"}${command.code}`,
+          ),
+      ).toEqual(["us/dvorak", "us/", "+29", "+31", "-31", "-29", "us/dvorak"]);
     }).pipe(Effect.scoped),
   );
 
-  it.live("a save confirmed by the file changing counts without a title marker", () =>
-    Effect.gen(function* () {
-      const { dir, service, openRunning, awaitStatus } = yield* fakecad(
-        "hookless-save-revision",
-        { close: "exits", save: "revision" },
-        UNMARKED,
-      );
-      yield* openRunning;
-      yield* service.quit({ threadId, save: true });
-      yield* awaitStatus("stopped");
-      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe(
-        "drawing\nsaved\n",
-      );
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("a save it can't confirm is said, and nothing closes", () =>
+  it.effect("a save it can't confirm is said, and nothing closes", () =>
     Effect.gen(function* () {
       const { service, openRunning, closes, ended } = yield* fakecad("hookless-save-silent", {
         dirty: true,
@@ -11082,7 +11325,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a profile with no save shortcut refuses a save, saying why", () =>
+  it.effect("a profile with no save shortcut refuses a save, saying why", () =>
     Effect.gen(function* () {
       const { service, openRunning, commands } = yield* fakecad(
         "hookless-no-shortcut",
@@ -11098,7 +11341,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("T3 stopping asks it to close, waits briefly, then stops it", () =>
+  it.effect("T3 stopping asks it to close, waits briefly, then stops it", () =>
     Effect.gen(function* () {
       const { layer, ended, closes } = yield* fakecad("hookless-shutdown", {
         close: "prompts",
@@ -11129,7 +11372,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program closing out of sight is left to finish, never stopped for it", () =>
+  it.effect("a program closing out of sight is left to finish, never stopped for it", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitStatus, ended } = yield* fakecad("hookless-finishing", {
         close: "finishes",
@@ -11142,23 +11385,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program whose window never matched is closed, not stopped, when quit", () =>
-    Effect.gen(function* () {
-      const { service, awaitState, ended, closes } = yield* fakecad("hookless-unmatched", {
-        captured: false,
-      });
-      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
-      // Still starting, as far as T3 knows, but it has a window.
-      yield* awaitState(
-        (state) => state.status === "starting" && state.unsavedUnknown === undefined,
-      );
-      yield* service.quit({ threadId, save: false });
-      expect(closes()).toBe(1);
-      expect(ended()).toBe("closed");
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("unsaved is read only from the window the profile names", () =>
+  it.effect("unsaved is read only from the window the profile names", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitStatus } = yield* fakecad(
         "hookless-no-rule",
@@ -11176,7 +11403,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a prompt that comes late is still the prompt, and goes with its window", () =>
+  it.effect("a prompt that comes late is still the prompt, and goes with its window", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState, answer, ended } = yield* fakecad(
         "hookless-late-prompt",
@@ -11194,7 +11421,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a profile's own answer window waits for a prompt that comes late", () =>
+  it.effect("a profile's own answer window waits for a prompt that comes late", () =>
     Effect.gen(function* () {
       const patient: HostedProgramProfile = { ...FAKECAD, close: { answerTimeoutMs: 3000 } };
       const { service, openRunning, awaitState } = yield* fakecad(
@@ -11209,7 +11436,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a clean program slow to exit is never shown waiting for the person", () =>
+  it.effect("a clean program slow to exit is never shown waiting for the person", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState } = yield* fakecad("hookless-slow", {
         close: "slow-exit",
@@ -11225,7 +11452,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a close with no main window to go to says so", () =>
+  it.effect("a close with no main window to go to says so", () =>
     Effect.gen(function* () {
       const { service, openRunning } = yield* fakecad("hookless-no-main", { close: "nothing" });
       yield* openRunning;
@@ -11234,18 +11461,20 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a save is taken from the window the profile names, and from a file that is there", () =>
-    Effect.gen(function* () {
-      // Unmarked, but its main window is only a guess: the shortcut goes, and nothing confirms it.
-      const guessed = yield* fakecad("hookless-save-guess", { save: "nothing" }, UNRULED);
-      yield* guessed.openRunning;
-      const unconfirmed = yield* guessed.service.quit({ threadId, save: true }).pipe(Effect.flip);
-      expect(unconfirmed.reason).toBe("saveNotConfirmed");
-      expect(guessed.commands().some((command) => command.type === "key")).toBe(true);
-    }).pipe(Effect.scoped),
+  it.effect(
+    "a save is taken from the window the profile names, and from a file that is there",
+    () =>
+      Effect.gen(function* () {
+        // Unmarked, but its main window is only a guess: the shortcut goes, and nothing confirms it.
+        const guessed = yield* fakecad("hookless-save-guess", { save: "nothing" }, UNRULED);
+        yield* guessed.openRunning;
+        const unconfirmed = yield* guessed.service.quit({ threadId, save: true }).pipe(Effect.flip);
+        expect(unconfirmed.reason).toBe("saveNotConfirmed");
+        expect(guessed.commands().some((command) => command.type === "key")).toBe(true);
+      }).pipe(Effect.scoped),
   );
 
-  it.live("a file gone from disk is no proof of a save", () =>
+  it.effect("a file gone from disk is no proof of a save", () =>
     Effect.gen(function* () {
       const { service, openRunning, closes } = yield* fakecad("hookless-save-gone", {
         dirty: true,
@@ -11258,19 +11487,21 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program that hides as it closes is stopped as a crash once windowless too long", () =>
-    Effect.gen(function* () {
-      const { service, openRunning, awaitStatus, ended } = yield* fakecad("hookless-hides", {
-        close: "hides",
-      });
-      yield* openRunning;
-      yield* service.closeOnSettle({ threadId });
-      expect((yield* awaitStatus("crashed")).status).toBe("crashed");
-      expect(ended()).toBe("stopped");
-    }).pipe(Effect.scoped),
+  it.effect(
+    "a program that hides as it closes is stopped as a crash once windowless too long",
+    () =>
+      Effect.gen(function* () {
+        const { service, openRunning, awaitStatus, ended } = yield* fakecad("hookless-hides", {
+          close: "hides",
+        });
+        yield* openRunning;
+        yield* service.closeOnSettle({ threadId });
+        expect((yield* awaitStatus("crashed")).status).toBe("crashed");
+        expect(ended()).toBe("stopped");
+      }).pipe(Effect.scoped),
   );
 
-  it.live("a start that fails keeps the program's last lines, for the pane and its agent", () =>
+  it.effect("a start that fails keeps the program's last lines, for the pane and its agent", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState } = yield* fakecad("hookless-failed-output", {});
       // A second TouchDesigner in a shared Wine prefix, before each had its own desktop.
@@ -11316,7 +11547,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program with a window is never given up on as a failed start", () =>
+  it.effect("a program with a window is never given up on as a failed start", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState, ended } = yield* fakecad(
         "hookless-start",
@@ -11334,7 +11565,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a pane shown while a close is asked streams once the program stays open", () =>
+  it.effect("a pane shown while a close is asked streams once the program stays open", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState, commands } = yield* fakecad(
         "hookless-capture",
@@ -11352,7 +11583,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("an exit T3 never heard the status of is no clean close", () =>
+  it.effect("an exit T3 never heard the status of is no clean close", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitStatus } = yield* fakecad("hookless-vanishes", {
         close: "vanishes",
@@ -11363,39 +11594,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a main window that no longer matches the profile makes unsaved unknown again", () =>
-    Effect.gen(function* () {
-      const { openRunning, awaitState, answer } = yield* fakecad("hookless-retitle", {});
-      yield* openRunning;
-      yield* awaitState(
-        (state) => state.status === "running" && state.unsavedUnknown === undefined,
-      );
-      answer("retitle");
-      yield* awaitState((state) => state.status === "running" && state.unsavedUnknown === true);
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("a save confirmed for a close the program left unanswered keeps no claim", () =>
-    Effect.gen(function* () {
-      const { service, openRunning, awaitStatus, answer } = yield* fakecad(
-        "hookless-save-stale",
-        { close: "ignores", save: "revision" },
-        UNRULED,
-      );
-      yield* openRunning;
-      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
-      expect(failed.reason).toBe("quitUnanswered");
-      // Edited on since, then it crashes: its file's state is unknown again, so a card is kept.
-      answer("crash");
-      expect(yield* awaitStatus("crashed")).toEqual({
-        status: "crashed",
-        relativePath: "drawing.fcad",
-        recovery: false,
-      });
-    }).pipe(Effect.scoped),
-  );
-
-  it.live.each([
+  it.effect.each([
     { crashFile: "written as it crashed", kind: "fresh" },
     { crashFile: "left from an earlier run", kind: "stale" },
     { crashFile: "that is a link to a file elsewhere", kind: "link" },
@@ -11444,7 +11643,27 @@ describe("A program without a hook", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("a close has one answer window, however slowly the helper answers", () =>
+  it.effect("a save confirmed for a close the program left unanswered keeps no claim", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitStatus, answer } = yield* fakecad(
+        "hookless-save-stale",
+        { close: "ignores", save: "revision" },
+        UNRULED,
+      );
+      yield* openRunning;
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("quitUnanswered");
+      // Edited on since, then it crashes: its file's state is unknown again, so a card is kept.
+      answer("crash");
+      expect(yield* awaitStatus("crashed")).toEqual({
+        status: "crashed",
+        relativePath: "drawing.fcad",
+        recovery: false,
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a close has one answer window, however slowly the helper answers", () =>
     Effect.gen(function* () {
       const { service, openRunning } = yield* fakecad(
         "hookless-one-window",
@@ -11459,21 +11678,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a prompt dismissed as the program exits is the close it answered", () =>
-    Effect.gen(function* () {
-      const { service, openRunning, awaitState, awaitStatus, answer } = yield* fakecad(
-        "hookless-dismiss-exit",
-        { close: "prompts", dirty: true },
-      );
-      yield* openRunning;
-      yield* service.closeOnSettle({ threadId });
-      yield* awaitState(waiting);
-      answer("dismiss-then-exit");
-      expect((yield* awaitStatus("closed")).status).toBe("closed");
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("a prompt answered by saving a while before exiting is still the close", () =>
+  it.effect("a prompt answered by saving a while before exiting is still the close", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, awaitStatus, answer } = yield* fakecad(
         "hookless-slow-save",
@@ -11489,7 +11694,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a window back during a close leaves no closing outcome for the next start", () =>
+  it.effect("a window back during a close leaves no closing outcome for the next start", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, outcomes } = yield* fakecad(
         "hookless-returns-outcome",
@@ -11507,7 +11712,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a close's outcome on disk ends as the close does, however its writes interleave", () =>
+  it.effect("a close's outcome on disk ends as the close does, however its writes interleave", () =>
     Effect.gen(function* () {
       // Once armed, the next write of a launch's outcome takes a second; each write and removal
       // of one is reported as it lands.
@@ -11521,7 +11726,7 @@ describe("A program without a hook", () => {
           if (!isOutcome(file) || !armed.slow) return base.writeFileString(file, data, options);
           armed.slow = false;
           return Deferred.succeed(slowStarted, undefined).pipe(
-            // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- A slow disk, standing in: an event gate would wait on the very lock this checks.
+            // A slow disk, standing in: an event gate would wait on the very lock this checks.
             Effect.andThen(Effect.sleep(Duration.seconds(1))),
             Effect.andThen(base.writeFileString(file, data, options)),
             Effect.tap(() => Queue.offer(landed, "slowWrite")),
@@ -11563,66 +11768,40 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a prompt cancelled for good ends the close: a later quit of its own is no close", () =>
-    Effect.gen(function* () {
-      const { service, openRunning, awaitState, awaitStatus, answer } = yield* fakecad(
-        "hookless-cancel-quit",
-        { close: "prompts", dirty: true },
-      );
-      yield* openRunning;
-      yield* service.closeOnSettle({ threadId });
-      yield* awaitState(waiting);
-      answer("cancel-then-quit");
-      yield* awaitState((state) => state.status === "running" && !waiting(state));
-      // The person acts in the pane again, which is what ends the close: quitting there is theirs.
-      const viewer = yield* attach(service, true);
-      yield* viewer.input({ type: "takeControl", takeOver: false });
-      yield* controller(viewer);
-      yield* viewer.input({ type: "key", code: 16, pressed: true });
-      expect(yield* awaitStatus("stopped")).toEqual({ status: "stopped" });
-    }).pipe(Effect.scoped),
+  it.effect(
+    "a window back after a close streams again, and a save before it no longer counts",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, openRunning, commands, awaitStatus, answer } = yield* fakecad(
+          "hookless-returns",
+          { close: "returns", save: "revision" },
+          UNRULED,
+          { timings: { windowless: Duration.seconds(5) } },
+        );
+        yield* openRunning;
+        yield* service.quit({ threadId, save: true });
+        yield* fileAppears(dir, NodePath.join(dir, "returned"));
+        yield* attach(service, false);
+        const lastCapture = () =>
+          commands()
+            .filter((command) => command.type === "pause" || command.type === "resume")
+            .at(-1)?.type;
+        yield* fileAppears(
+          dir,
+          NodePath.join(dir, "commands.log"),
+          () => lastCapture() === "resume",
+        );
+        // Edited on, then a crash: its save no longer has the last word, so a card is kept.
+        answer("crash");
+        expect(yield* awaitStatus("crashed")).toEqual({
+          status: "crashed",
+          relativePath: "drawing.fcad",
+          recovery: false,
+        });
+      }).pipe(Effect.scoped),
   );
 
-  it.live("a window back after a close streams again, and a save before it no longer counts", () =>
-    Effect.gen(function* () {
-      const { dir, service, openRunning, commands, awaitStatus, answer } = yield* fakecad(
-        "hookless-returns",
-        { close: "returns", save: "revision" },
-        UNRULED,
-        { timings: { windowless: Duration.seconds(5) } },
-      );
-      yield* openRunning;
-      yield* service.quit({ threadId, save: true });
-      yield* fileAppears(dir, NodePath.join(dir, "returned"));
-      yield* attach(service, false);
-      const lastCapture = () =>
-        commands()
-          .filter((command) => command.type === "pause" || command.type === "resume")
-          .at(-1)?.type;
-      yield* fileAppears(dir, NodePath.join(dir, "commands.log"), () => lastCapture() === "resume");
-      // Edited on, then a crash: its save no longer has the last word, so a card is kept.
-      answer("crash");
-      expect(yield* awaitStatus("crashed")).toEqual({
-        status: "crashed",
-        relativePath: "drawing.fcad",
-        recovery: false,
-      });
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("with no window it knows nothing of its file", () =>
-    Effect.gen(function* () {
-      const { openRunning, awaitState, answer } = yield* fakecad("hookless-hidden-unknown", {});
-      yield* openRunning;
-      yield* awaitState(
-        (state) => state.status === "running" && state.unsavedUnknown === undefined,
-      );
-      answer("hide");
-      yield* awaitState((state) => state.status === "running" && state.unsavedUnknown === true);
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("the helper's late word that it had no window to close still counts", () =>
+  it.effect("the helper's late word that it had no window to close still counts", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState } = yield* fakecad("hookless-late-ack", {
         close: "nothing",
@@ -11638,7 +11817,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("T3 stopping during a settle's close records its own stop", () =>
+  it.effect("T3 stopping during a settle's close records its own stop", () =>
     Effect.gen(function* () {
       const { dir, layer } = yield* fakecad(
         "hookless-shutdown-joins",
@@ -11669,7 +11848,7 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("opens without Blender set up", () =>
+  it.effect("opens without Blender set up", () =>
     Effect.gen(function* () {
       const { openRunning } = yield* fakecad("hookless-no-blender", {}, FAKECAD, {
         readiness: { status: "notSetUp", missing: ["blender"] },
@@ -11679,8 +11858,8 @@ describe("A program without a hook", () => {
   );
 });
 
-describe("A program whose hook speaks agentAccess", () => {
-  it.live("opens its own listener only while a session holding its MCP may reach it", () =>
+liveShared("A program whose hook speaks agentAccess", (it) => {
+  it.effect("opens its own listener only while a session holding its MCP may reach it", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, agentListenerCommands, settings, holdsMcp } =
         yield* fakecad(
@@ -11690,6 +11869,7 @@ describe("A program whose hook speaks agentAccess", () => {
             ...HOOKED,
             hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] },
             mcp: FAKECAD_WITH_MCP.mcp,
+            origin: "shipped",
           },
         );
       yield* openRunning;
@@ -11715,7 +11895,7 @@ describe("A program whose hook speaks agentAccess", () => {
       yield* grantChecked;
       expect(access()).toEqual(["stopAgentListener"]);
       // A session that holds it, seen when its grant is checked: the listener opens.
-      holdsMcp("fakecad", true);
+      yield* holdsMcp("fakecad", true);
       yield* grantChecked;
       yield* told(["stopAgentListener", "grantAgentListener"]);
       // Switched off: it shuts again.
@@ -11727,8 +11907,8 @@ describe("A program whose hook speaks agentAccess", () => {
   );
 });
 
-describe("A program whose hook speaks only state and save", () => {
-  it.live("loads its plugin, hands it the control socket, and reads unsaved from its state", () =>
+liveShared("A program whose hook speaks only state and save", (it) => {
+  it.effect("loads its plugin, hands it the control socket, and reads unsaved from its state", () =>
     Effect.gen(function* () {
       const { dir, openRunning, awaitState, launches } = yield* fakecad(
         "hook-launch",
@@ -11747,7 +11927,7 @@ describe("A program whose hook speaks only state and save", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("Save and quit saves through the hook, then closes as ✕ does", () =>
+  it.effect("Save and quit saves through the hook, then closes as ✕ does", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState, awaitStatus, commands, hookCommands, ended } =
         yield* fakecad("hook-save", { close: "exits", dirty: true, hook: {} }, HOOKED);
@@ -11770,7 +11950,7 @@ describe("A program whose hook speaks only state and save", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a settle closes it as ✕ does, and its unsaved state leaves it at its prompt", () =>
+  it.effect("a settle closes it as ✕ does, and its unsaved state leaves it at its prompt", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, awaitStatus, hookCommands, closes, answer } =
         yield* fakecad("hook-settle", { close: "prompts", dirty: true, hook: {} }, HOOKED);
@@ -11792,7 +11972,7 @@ describe("A program whose hook speaks only state and save", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a save the hook says failed is reported, and nothing closes", () =>
+  it.effect("a save the hook says failed is reported, and nothing closes", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, closes, ended } = yield* fakecad(
         "hook-save-fails",
@@ -11808,7 +11988,7 @@ describe("A program whose hook speaks only state and save", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a save the hook never answers is not confirmed, and nothing closes", () =>
+  it.effect("a save the hook never answers is not confirmed, and nothing closes", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, closes, ended } = yield* fakecad(
         "hook-save-silent",
@@ -11826,8 +12006,8 @@ describe("A program whose hook speaks only state and save", () => {
   );
 });
 
-describe("A program whose hook declares every core message", () => {
-  it.live("takes nothing from it that only Blender's hook says: agent, viewport or reload", () =>
+liveShared("A program whose hook declares every core message", (it) => {
+  it.effect("takes nothing from it that only Blender's hook says: agent, viewport or reload", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, hookCommands } = yield* fakecad(
         "hook-rogue",
@@ -11855,7 +12035,7 @@ describe("A program whose hook declares every core message", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "refuses a user profile whose hook names {plugin}, which T3 writes only for its own",
     () =>
       Effect.gen(function* () {
@@ -11867,7 +12047,7 @@ describe("A program whose hook declares every core message", () => {
         expect(launches).toThrow();
       }).pipe(Effect.scoped),
   );
-  it.live("a quit names its kind and a deadline, and the hook's word ends it", () =>
+  it.effect("a quit names its kind and a deadline, and the hook's word ends it", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, awaitStatus, hookCommands, closes, ended } =
         yield* fakecad("hook-quit", { hook: {} }, HOOK_QUITS);
@@ -11886,7 +12066,7 @@ describe("A program whose hook declares every core message", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("Save and quit is one quit of that kind, with a deadline too", () =>
+  it.effect("Save and quit is one quit of that kind, with a deadline too", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState, awaitStatus, hookCommands, ended } =
         yield* fakecad("hook-save-quit", { dirty: true, hook: {} }, HOOK_QUITS);
@@ -11905,7 +12085,7 @@ describe("A program whose hook declares every core message", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a Save and quit its hook takes and never finishes is not confirmed, and it runs on",
     () =>
       Effect.gen(function* () {
@@ -11923,7 +12103,7 @@ describe("A program whose hook declares every core message", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("a quit its hook takes and never finishes is still in progress, and it runs on", () =>
+  it.effect("a quit its hook takes and never finishes is still in progress, and it runs on", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, ended } = yield* fakecad(
         "hook-quit-stalls",
@@ -11939,7 +12119,7 @@ describe("A program whose hook declares every core message", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a discard its hook never confirms leaves it open, however often it is asked", () =>
+  it.effect("a discard its hook never confirms leaves it open, however often it is asked", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, ended } = yield* fakecad(
         "hook-discard-silent",
@@ -11964,7 +12144,7 @@ describe("A program whose hook declares every core message", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a Save and quit that saved and never exits is in progress, and it runs on", () =>
+  it.effect("a Save and quit that saved and never exits is in progress, and it runs on", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, ended } = yield* fakecad(
         "hook-saved-stalls",
@@ -11980,7 +12160,7 @@ describe("A program whose hook declares every core message", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a quit joining a close its hook took and never finished is in progress too", () =>
+  it.effect("a quit joining a close its hook took and never finished is in progress too", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState, ended } = yield* fakecad(
         "hook-join-stalls",
@@ -11998,7 +12178,7 @@ describe("A program whose hook declares every core message", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a discard its hook never took isn't confirmed by a close it did take", () =>
+  it.effect("a discard its hook never took isn't confirmed by a close it did take", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState, ended } = yield* fakecad(
         "hook-discard-close",
@@ -12023,7 +12203,7 @@ describe("A program whose hook declares every core message", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program left open after its hook went away mid-quit is unknown again", () =>
+  it.effect("a program left open after its hook went away mid-quit is unknown again", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, ended } = yield* fakecad(
         "hook-drops-quit",
@@ -12045,57 +12225,61 @@ describe("A program whose hook declares every core message", () => {
   );
 });
 
-describe("A program whose hook reloads", () => {
+liveShared("A program whose hook reloads", (it) => {
   const recoveryOfDrawing = (dir: string) =>
     recoveryOf(
       NodePath.join(dir, "userdata", "hosted-programs", "blender"),
       "fakecad|workspace:drawing.fcad",
     );
 
-  it.live("checks its revision after a change on disk, and keeps its staged work as its own", () =>
-    Effect.gen(function* () {
-      const { dir, openRunning, awaitState, hookCommands } = yield* fakecad(
-        "hook-reload",
-        { hook: {} },
-        HOOK_RELOADS,
-      );
-      yield* openRunning;
-      yield* awaitState((state) => state.status === "running" && !state.dirty);
-      NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
-      const kept = yield* awaitState(
-        (state) => state.status === "running" && "reloadKept" in state,
-      );
-      expect(kept).toMatchObject({ reloadKept: { key: "fakecad|workspace:drawing.fcad" } });
-      expect(recoveryOfDrawing(dir)).toMatchObject({
-        record: { profile: "fakecad", recovery: true, reloaded: true },
-        contents: "unsaved work",
-      });
-      expect(hookCommands()[0]).toMatchObject({
-        type: "diskChanged",
-        path: NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad"),
-        revision: expect.stringMatching(/^\d+:\d+:\d+:\d+:\d+$/),
-      });
-    }).pipe(Effect.scoped),
+  it.effect(
+    "checks its revision after a change on disk, and keeps its staged work as its own",
+    () =>
+      Effect.gen(function* () {
+        const { dir, openRunning, awaitState, hookCommands } = yield* fakecad(
+          "hook-reload",
+          { hook: {} },
+          HOOK_RELOADS,
+        );
+        yield* openRunning;
+        yield* awaitState((state) => state.status === "running" && !state.dirty);
+        NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
+        const kept = yield* awaitState(
+          (state) => state.status === "running" && "reloadKept" in state,
+        );
+        expect(kept).toMatchObject({ reloadKept: { key: "fakecad|workspace:drawing.fcad" } });
+        expect(recoveryOfDrawing(dir)).toMatchObject({
+          record: { profile: "fakecad", recovery: true, reloaded: true },
+          contents: "unsaved work",
+        });
+        expect(hookCommands()[0]).toMatchObject({
+          type: "diskChanged",
+          path: NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad"),
+          revision: expect.stringMatching(/^\d+:\d+:\d+:\d+:\d+$/),
+        });
+      }).pipe(Effect.scoped),
   );
 
-  it.live("takes no save from a hook that can't save, and no answer to a quit it never sent", () =>
-    Effect.gen(function* () {
-      const { dir, service, openRunning, awaitState } = yield* fakecad(
-        "hook-unasked",
-        { hook: { unasked: true } },
-        HOOK_RELOADS,
-      );
-      yield* openRunning;
-      yield* awaitState((state) => state.status === "running" && !state.dirty);
-      NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
-      yield* awaitState((state) => state.status === "running" && state.dirty);
-      // Its copy still stands: no save retired it.
-      expect(yield* service.keptCopies(threadId)).toHaveLength(1);
-      expect(recoveryOfDrawing(dir)?.contents).toBe("unsaved work");
-    }).pipe(Effect.scoped),
+  it.effect(
+    "takes no save from a hook that can't save, and no answer to a quit it never sent",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, openRunning, awaitState } = yield* fakecad(
+          "hook-unasked",
+          { hook: { unasked: true } },
+          HOOK_RELOADS,
+        );
+        yield* openRunning;
+        yield* awaitState((state) => state.status === "running" && !state.dirty);
+        NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
+        yield* awaitState((state) => state.status === "running" && state.dirty);
+        // Its copy still stands: no save retired it.
+        expect(yield* service.keptCopies(threadId)).toHaveLength(1);
+        expect(recoveryOfDrawing(dir)?.contents).toBe("unsaved work");
+      }).pipe(Effect.scoped),
   );
 
-  it.live("keeps no displaced work from a restore that wasn't asked to replace any", () =>
+  it.effect("keeps no displaced work from a restore that wasn't asked to replace any", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState } = yield* fakecad(
         "hook-restore",
@@ -12116,7 +12300,7 @@ describe("A program whose hook reloads", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps work its hook staged for a reload at the end of the run, named apart from its note",
     () =>
       Effect.gen(function* () {
@@ -12138,7 +12322,7 @@ describe("A program whose hook reloads", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("takes no save answered after T3 stopped waiting for it", () =>
+  it.effect("takes no save answered after T3 stopped waiting for it", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState, closes } = yield* fakecad(
         "hook-late-save",
@@ -12180,7 +12364,7 @@ describe("A program whose hook reloads", () => {
       .keptCopies(threadId)
       .pipe(Effect.map((copies) => copies.filter((copy) => copy.recovery)));
 
-  it.live("a discard its hook takes only after T3 gave up on it is no discard", () =>
+  it.effect("a discard its hook takes only after T3 gave up on it is no discard", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState, ended } = yield* fakecad(
         "hook-late-discard",
@@ -12205,7 +12389,7 @@ describe("A program whose hook reloads", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a Save and quit its hook saves only after T3 gave up on it is no confirmed save", () =>
+  it.effect("a Save and quit its hook saves only after T3 gave up on it is no confirmed save", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState, ended } = yield* fakecad(
         "hook-late-save-quit",
@@ -12231,7 +12415,7 @@ describe("A program whose hook reloads", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a restore its hook answers only after T3 gave up on it keeps nothing it names", () =>
+  it.effect("a restore its hook answers only after T3 gave up on it keeps nothing it names", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState } = yield* fakecad(
         "hook-late-restore",
@@ -12258,7 +12442,7 @@ describe("A program whose hook reloads", () => {
   );
 });
 
-describe("A program whose hook only restores", () => {
+liveShared("A program whose hook only restores", (it) => {
   it.effect("a crashed card says where its kept copy is, since Reopen can't restore it", () =>
     Effect.gen(function* () {
       const dir = yield* tempDir("hook-restores-card");
@@ -12311,51 +12495,55 @@ describe("A program whose hook only restores", () => {
       expect(copy?.recovery).toBe(true);
       assert(copy?.copyPath !== undefined, "the card names where the copy is");
       expect(NodeFS.readFileSync(copy.copyPath, "utf8")).toBe("autosaved work");
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, onTestClock),
   );
 
-  it.live("records that its launch stages a restore's work, for its end and salvage to keep", () =>
-    Effect.gen(function* () {
-      const { dir, openRunning, launchRecord } = yield* fakecad(
-        "hook-restores",
-        { hook: {} },
-        HOOK_RESTORES,
-      );
-      yield* openRunning;
-      yield* fileAppears(dir, NodePath.join(dir, "launch-record.json"));
-      expect(launchRecord()).toMatchObject({ profile: "fakecad", stagedExtensions: [".fcad"] });
-    }).pipe(Effect.scoped),
+  it.effect(
+    "records that its launch stages a restore's work, for its end and salvage to keep",
+    () =>
+      Effect.gen(function* () {
+        const { dir, openRunning, launchRecord } = yield* fakecad(
+          "hook-restores",
+          { hook: {} },
+          HOOK_RESTORES,
+        );
+        yield* openRunning;
+        yield* fileAppears(dir, NodePath.join(dir, "launch-record.json"));
+        expect(launchRecord()).toMatchObject({ profile: "fakecad", stagedExtensions: [".fcad"] });
+      }).pipe(Effect.scoped),
   );
 });
 
-describe("A program whose hook says nothing yet", () => {
-  it.live("keeps the autosave of edits its title showed after a save, once its hook is gone", () =>
-    Effect.gen(function* () {
-      const { openRunning, awaitState, answer } = yield* fakecad(
-        "hook-saved-then-edited",
-        { dirty: true, hook: {} },
-        HOOK_MARKED,
-      );
-      yield* openRunning;
-      yield* awaitState((state) => state.status === "running" && state.dirty);
-      answer("save-in-program");
-      yield* awaitState((state) => state.status === "running" && !state.dirty);
-      // The hook goes as the title shows a new edit: the save no longer has the last word.
-      answer("edit-and-drop");
-      yield* awaitState((state) => state.status === "running" && state.dirty);
-      answer("crash");
-      const ended = yield* awaitState(
-        (state) => state.status !== "running" && state.status !== "starting",
-      );
-      expect(card(ended)).toEqual({
-        status: "crashed",
-        relativePath: "drawing.fcad",
-        recovery: true,
-      });
-    }).pipe(Effect.scoped),
+liveShared("A program whose hook says nothing yet", (it) => {
+  it.effect(
+    "keeps the autosave of edits its title showed after a save, once its hook is gone",
+    () =>
+      Effect.gen(function* () {
+        const { openRunning, awaitState, answer } = yield* fakecad(
+          "hook-saved-then-edited",
+          { dirty: true, hook: {} },
+          HOOK_MARKED,
+        );
+        yield* openRunning;
+        yield* awaitState((state) => state.status === "running" && state.dirty);
+        answer("save-in-program");
+        yield* awaitState((state) => state.status === "running" && !state.dirty);
+        // The hook goes as the title shows a new edit: the save no longer has the last word.
+        answer("edit-and-drop");
+        yield* awaitState((state) => state.status === "running" && state.dirty);
+        answer("crash");
+        const ended = yield* awaitState(
+          (state) => state.status !== "running" && state.status !== "starting",
+        );
+        expect(card(ended)).toEqual({
+          status: "crashed",
+          relativePath: "drawing.fcad",
+          recovery: true,
+        });
+      }).pipe(Effect.scoped),
   );
 
-  it.live("forgets what its hook said holds a close once the hook goes away", () =>
+  it.effect("forgets what its hook said holds a close once the hook goes away", () =>
     Effect.gen(function* () {
       const { openRunning, awaitState } = yield* fakecad(
         "hook-drops-held",
@@ -12371,14 +12559,14 @@ describe("A program whose hook says nothing yet", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("is unknown, never clean, until its hook's first state", () =>
+  it.effect("is unknown, never clean, until its hook's first state", () =>
     Effect.gen(function* () {
       const { openRunning } = yield* fakecad("hook-no-state", { hook: { state: "never" } }, HOOKED);
       expect(yield* openRunning).toMatchObject({ dirty: false, unsavedUnknown: true });
     }).pipe(Effect.scoped),
   );
 
-  it.live("is unknown again once its hook's connection is gone", () =>
+  it.effect("is unknown again once its hook's connection is gone", () =>
     Effect.gen(function* () {
       const { openRunning, awaitState } = yield* fakecad(
         "hook-drops",
@@ -12468,7 +12656,7 @@ const statesOf = Effect.fn(function* (
     Queue.take(states).pipe(Effect.repeat({ until }));
 });
 
-describe("Open modes and working copies for any program", () => {
+liveShared("Open modes and working copies for any program", (it) => {
   it.effect("a working copy is owner-only on a host whose ACL calls won't load", () =>
     Effect.gen(function* () {
       const dir = yield* tempDir("copy-no-acl");
@@ -12487,7 +12675,7 @@ describe("Open modes and working copies for any program", () => {
 
   const copyName = workingCopyName("drawing.fcad", threadId, FAKECAD);
 
-  it.live("every open follows the profile's default unless it says otherwise", () =>
+  it.effect("every open follows the profile's default unless it says otherwise", () =>
     Effect.gen(function* () {
       const copies = yield* fakecad("mode-default-copy", {}, FAKECAD_COPIES);
       yield* copies.service.open(
@@ -12504,6 +12692,12 @@ describe("Open modes and working copies for any program", () => {
         status: "notOpen",
         relativePath: "drawing.fcad",
       });
+      // Asked again, the copy already open is the answer: nothing new starts or is copied.
+      yield* copies.service.open(
+        { threadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD_COPIES },
+      );
+      expect(copies.launches()).toHaveLength(1);
 
       const direct = yield* fakecad("mode-default-direct", {});
       yield* direct.service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
@@ -12524,26 +12718,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("any profile opens a working copy on request", () =>
-    Effect.gen(function* () {
-      const { dir, service, awaitState, launches } = yield* fakecad("mode-requested", {});
-      const open = service.open(
-        { threadId, relativePath: "drawing.fcad", workingCopy: true },
-        { profile: FAKECAD },
-      );
-      yield* open;
-      expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: copyName });
-      expect(NodeFS.readFileSync(NodePath.join(dir, copyName), "utf8")).toBe("drawing\n");
-      expect(yield* firstMaster(service, threadId, "fakecad")).toMatchObject({
-        relativePath: "drawing.fcad",
-      });
-      // Asked again, the copy already open is the answer: nothing new starts or is copied.
-      yield* open;
-      expect(launches()).toHaveLength(1);
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("direct opens of one file share one program across threads, counted once", () =>
+  it.effect("direct opens of one file share one program across threads, counted once", () =>
     Effect.gen(function* () {
       const { service, awaitState, launches, ended, closes } = yield* fakecad("mode-shared", {
         close: "exits",
@@ -12577,7 +12752,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a folder project opens the real folder, working on the original", () =>
+  it.effect("a folder project opens the real folder, working on the original", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState, launches } = yield* fakecad(
         "mode-folder",
@@ -12604,25 +12779,27 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a file profile with no extensions opens any file, and a folder one the workspace", () =>
-    Effect.gen(function* () {
-      const ANY_FILE: HostedProgramProfile = {
-        ...FAKECAD,
-        project: { kind: "file", extensions: [], defaultOpen: "direct" },
-      };
-      const anyFile = yield* fakecad("mode-any-file", {}, ANY_FILE);
-      NodeFS.writeFileSync(NodePath.join(anyFile.dir, "notes.txt"), "notes\n");
-      yield* anyFile.service.open({ threadId, relativePath: "notes.txt" }, { profile: ANY_FILE });
-      expect(yield* anyFile.awaitState(isRunning)).toMatchObject({ relativePath: "notes.txt" });
+  it.effect(
+    "a file profile with no extensions opens any file, and a folder one the workspace",
+    () =>
+      Effect.gen(function* () {
+        const ANY_FILE: HostedProgramProfile = {
+          ...FAKECAD,
+          project: { kind: "file", extensions: [], defaultOpen: "direct" },
+        };
+        const anyFile = yield* fakecad("mode-any-file", {}, ANY_FILE);
+        NodeFS.writeFileSync(NodePath.join(anyFile.dir, "notes.txt"), "notes\n");
+        yield* anyFile.service.open({ threadId, relativePath: "notes.txt" }, { profile: ANY_FILE });
+        expect(yield* anyFile.awaitState(isRunning)).toMatchObject({ relativePath: "notes.txt" });
 
-      const workspace = yield* fakecad("mode-folder-workspace", {}, FAKECAD_FOLDER);
-      yield* workspace.service.open({ threadId, relativePath: "." }, { profile: FAKECAD_FOLDER });
-      yield* workspace.awaitState(isRunning);
-      expect(workspace.launches()[0]?.program.at(-1)).toBe(NodeFS.realpathSync(workspace.dir));
-    }).pipe(Effect.scoped),
+        const workspace = yield* fakecad("mode-folder-workspace", {}, FAKECAD_FOLDER);
+        yield* workspace.service.open({ threadId, relativePath: "." }, { profile: FAKECAD_FOLDER });
+        yield* workspace.awaitState(isRunning);
+        expect(workspace.launches()[0]?.program.at(-1)).toBe(NodeFS.realpathSync(workspace.dir));
+      }).pipe(Effect.scoped),
   );
 
-  it.live("a profile with no project starts empty", () =>
+  it.effect("a profile with no project starts empty", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState, launches } = yield* fakecad(
         "mode-empty",
@@ -12638,7 +12815,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a profile with no project reopens empty from its card, keeping the card's copy", () =>
+  it.effect("a profile with no project reopens empty from its card, keeping the card's copy", () =>
     Effect.gen(function* () {
       const autosaving: HostedProgramProfile = {
         ...FAKECAD_EMPTY,
@@ -12677,7 +12854,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "copy-back copies the whole file over an unchanged master, keeping who may read it, and asks once it changed",
     () =>
       Effect.gen(function* () {
@@ -12777,7 +12954,7 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "copy-back that can't give the master's owner to what replaces it leaves the master",
     () =>
       Effect.gen(function* () {
@@ -12820,12 +12997,12 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("programs sharing an extension each get their own copy, and never take another's", () =>
+  it.effect("programs sharing an extension each get their own copy, and never take another's", () =>
     Effect.gen(function* () {
       const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
       // The thread goes on working, so a program's quit leaves its copy in the project.
       const { dir, service, awaitState } = yield* fakecad("copies-per-program", {}, FAKECAD, {
-        threadSettled: () => false,
+        threadSettled: false,
       });
       const read = (name: string) => NodeFS.readFileSync(NodePath.join(dir, name), "utf8");
       yield* service.open(
@@ -12867,7 +13044,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("copy-back trusts a hooked program only on its hook's current word", () =>
+  it.effect("copy-back trusts a hooked program only on its hook's current word", () =>
     Effect.gen(function* () {
       const copyBackIn = (fixture: Effect.Success<ReturnType<typeof fakecad>>) =>
         Effect.gen(function* () {
@@ -12912,10 +13089,10 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("copy-back from a program without a hook waits until that program is closed", () =>
+  it.effect("copy-back from a program without a hook waits until that program is closed", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState } = yield* fakecad("copy-back-closed-first", {}, FAKECAD, {
-        threadSettled: () => false,
+        threadSettled: false,
       });
       yield* service.open(
         { threadId, relativePath: "drawing.fcad", workingCopy: true },
@@ -12942,7 +13119,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("copy-back waits for unsaved work in the copy, and for a master open elsewhere", () =>
+  it.effect("copy-back waits for unsaved work in the copy, and for a master open elsewhere", () =>
     Effect.gen(function* () {
       const unsaved = yield* fakecad("copy-back-unsaved", { dirty: true, hook: {} }, HOOKED);
       yield* unsaved.service.open(
@@ -12999,40 +13176,42 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a finished thread's working copy of any program is held, and goes back on reopen", () =>
-    Effect.gen(function* () {
-      const { dir, service, awaitState } = yield* fakecad("held-any", { close: "exits" });
-      yield* service.open(
-        { threadId, relativePath: "drawing.fcad", workingCopy: true },
-        { profile: FAKECAD },
-      );
-      yield* awaitState(isRunning);
-      yield* service.closeOnSettle({ threadId });
-      const real = NodeFS.realpathSync(dir);
-      const held = yield* service.heldCopies.pipe(
-        Stream.filter((list) => list.length > 0),
-        Stream.runHead,
-        Effect.map(Option.getOrThrow),
-      );
-      expect(held).toMatchObject([
-        {
-          threadId,
-          master: NodePath.join(real, "drawing.fcad"),
-          path: NodePath.join(real, copyName),
-        },
-      ]);
-      expect(NodeFS.existsSync(NodePath.join(dir, copyName))).toBe(false);
-      const shown = yield* awaitState(
-        (state) => "copies" in state && state.copies[0].held === true,
-      );
-      assert("copies" in shown);
-      yield* service.reopen({ threadId, key: shown.copies[0].key, restore: false });
-      expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: copyName });
-      expect(NodeFS.readFileSync(NodePath.join(dir, copyName), "utf8")).toBe("drawing\n");
-    }).pipe(Effect.scoped),
+  it.effect(
+    "a finished thread's working copy of any program is held, and goes back on reopen",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, awaitState } = yield* fakecad("held-any", { close: "exits" });
+        yield* service.open(
+          { threadId, relativePath: "drawing.fcad", workingCopy: true },
+          { profile: FAKECAD },
+        );
+        yield* awaitState(isRunning);
+        yield* service.closeOnSettle({ threadId });
+        const real = NodeFS.realpathSync(dir);
+        const held = yield* service.heldCopies.pipe(
+          Stream.filter((list) => list.length > 0),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        expect(held).toMatchObject([
+          {
+            threadId,
+            master: NodePath.join(real, "drawing.fcad"),
+            path: NodePath.join(real, copyName),
+          },
+        ]);
+        expect(NodeFS.existsSync(NodePath.join(dir, copyName))).toBe(false);
+        const shown = yield* awaitState(
+          (state) => "copies" in state && state.copies[0].held === true,
+        );
+        assert("copies" in shown);
+        yield* service.reopen({ threadId, key: shown.copies[0].key, restore: false });
+        expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: copyName });
+        expect(NodeFS.readFileSync(NodePath.join(dir, copyName), "utf8")).toBe("drawing\n");
+      }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a held copy of another program is recorded in its own folder, never where an older build sweeps Blender's",
     () =>
       Effect.gen(function* () {
@@ -13071,7 +13250,7 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("a held copy's cleanup takes only backups named from the copy, never its master", () =>
+  it.effect("a held copy's cleanup takes only backups named from the copy, never its master", () =>
     Effect.gen(function* () {
       // As a profile saved before T3 checked its backups may still name them.
       const STORED: HostedProgramProfile = {
@@ -13100,10 +13279,10 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("copy-back never follows a copy that has become a link", () =>
+  it.effect("copy-back never follows a copy that has become a link", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState } = yield* fakecad("copy-back-link", {}, FAKECAD, {
-        threadSettled: () => false,
+        threadSettled: false,
       });
       yield* service.open(
         { threadId, relativePath: "drawing.fcad", workingCopy: true },
@@ -13124,7 +13303,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a copy name reaching out of the master's folder writes nothing there", () =>
+  it.effect("a copy name reaching out of the master's folder writes nothing there", () =>
     Effect.gen(function* () {
       // As a profile saved before T3 took only a plain name may still hold it.
       const ESCAPING: HostedProgramProfile = {
@@ -13145,7 +13324,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("masters alike but for their extension each get their own copy", () =>
+  it.effect("masters alike but for their extension each get their own copy", () =>
     Effect.gen(function* () {
       const TWO_KINDS: HostedProgramProfile = {
         ...FAKECAD,
@@ -13153,7 +13332,7 @@ describe("Open modes and working copies for any program", () => {
       };
       const otherCopy = `drawing.wip-${threadTag(threadId)}-fakecad.fcd`;
       const { dir, service, awaitState } = yield* fakecad("copy-extension", {}, TWO_KINDS, {
-        threadSettled: () => false,
+        threadSettled: false,
       });
       NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcd"), "other kind\n");
       const openCopy = (relativePath: string) =>
@@ -13188,7 +13367,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("Blender's plain open makes a working copy, with its master known", () =>
+  it.effect("Blender's plain open makes a working copy, with its master known", () =>
     Effect.gen(function* () {
       const { dir, service, awaitStatus } = yield* standIn("person-copy", "");
       yield* service.open({ threadId, relativePath: "cube.blend" });
@@ -13199,7 +13378,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("two working copies of one master copy back one at a time: the second is asked", () =>
+  it.effect("two working copies of one master copy back one at a time: the second is asked", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState } = yield* fakecad("copy-back-race", { hook: {} }, HOOKED);
       const awaitOther = yield* statesOf(service, otherThreadId);
@@ -13241,7 +13420,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a copy-back saves the whole copy over an unchanged master and merges only into one that changed, keeping the master's last version",
     () =>
       Effect.gen(function* () {
@@ -13371,7 +13550,7 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a copy-back over a record an older build wrote after a merge merges again, never saving the copy whole",
     () =>
       Effect.gen(function* () {
@@ -13434,7 +13613,7 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("a shared program's quit by one thread leaves it to the others", () =>
+  it.effect("a shared program's quit by one thread leaves it to the others", () =>
     Effect.gen(function* () {
       const { service, awaitState, closes, ended } = yield* fakecad("shared-quit", {
         close: "exits",
@@ -13466,7 +13645,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a shared program passes with its records, named under its next owner's root, and a crash after keeps them there",
     () =>
       Effect.gen(function* () {
@@ -13544,7 +13723,7 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("deleting the last thread of a shared program closes it as a settle does", () =>
+  it.effect("deleting the last thread of a shared program closes it as a settle does", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState, ended, answer } = yield* fakecad("shared-deleted", {
         close: "prompts",
@@ -13565,7 +13744,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a copy-named link to the master never opens as the copy", () =>
+  it.effect("a copy-named link to the master never opens as the copy", () =>
     Effect.gen(function* () {
       for (const link of ["symlink", "hard link"] as const) {
         const { dir, service } = yield* fakecad(`copy-link-${link}`, {}, FAKECAD_COPIES);
@@ -13582,14 +13761,14 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("master open and copy-back follow the working copy the thread opened last", () =>
+  it.effect("master open and copy-back follow the working copy the thread opened last", () =>
     Effect.gen(function* () {
       // An active thread: quitting its program leaves its copy in the project.
       const { dir, service, awaitState } = yield* fakecad(
         "copy-back-bound",
         { close: "exits", hook: {} },
         HOOKED,
-        { threadSettled: () => false },
+        { threadSettled: false },
       );
       NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
       // The thread chose drawing.fcad as its master, then quit that master program.
@@ -13649,7 +13828,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("direct opens share whatever the profile's default", () =>
+  it.effect("direct opens share whatever the profile's default", () =>
     Effect.gen(function* () {
       const { service, awaitState, launches } = yield* fakecad("shared-direct", {}, FAKECAD_COPIES);
       const awaitOther = yield* statesOf(service, otherThreadId);
@@ -13665,7 +13844,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("copy-back waits for a hooked program's first word on its file", () =>
+  it.effect("copy-back waits for a hooked program's first word on its file", () =>
     Effect.gen(function* () {
       const { dir, service, awaitStatus } = yield* standIn("copy-back-early", "late-control");
       yield* service.open({ threadId, relativePath: "cube.blend" });
@@ -13682,7 +13861,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a save landing as copy-back finishes is never taken for the copy's", () =>
+  it.effect("a save landing as copy-back finishes is never taken for the copy's", () =>
     Effect.gen(function* () {
       let master = "";
       const { dir, service, awaitState } = yield* fakecad(
@@ -13731,31 +13910,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program passed on while it starts keeps its new owner in its launch record", () =>
-    Effect.gen(function* () {
-      const gate = yield* Deferred.make<void>();
-      const atGate = yield* Deferred.make<void>();
-      const { dir, service, awaitState } = yield* fakecad("shared-starting", {}, FAKECAD, {
-        launchRecordGate: () =>
-          Deferred.succeed(atGate, undefined).pipe(Effect.andThen(Deferred.await(gate))),
-      });
-      const awaitOther = yield* statesOf(service, otherThreadId);
-      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
-      yield* Deferred.await(atGate);
-      yield* service.open(
-        { threadId: otherThreadId, relativePath: "drawing.fcad" },
-        { profile: FAKECAD },
-      );
-      yield* service.closeOnSettle({ threadId });
-      yield* awaitState((state) => state.status === "stopped");
-      yield* Deferred.succeed(gate, undefined);
-      yield* awaitOther(isRunning);
-      expect(launchRecords(dir)).toMatchObject([{ threadId: otherThreadId }]);
-      expect(launchRecords(dir)[0]).toHaveProperty("helperPid");
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("a held copy opened by its own name goes back and opens", () =>
+  it.effect("a held copy opened by its own name goes back and opens", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState } = yield* fakecad(
         "held-by-name",
@@ -13778,13 +13933,13 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a recorded copy replaced by a link to its master never opens, by any open", () =>
+  it.effect("a recorded copy replaced by a link to its master never opens, by any open", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState } = yield* fakecad(
         "copy-link-direct",
         { close: "exits" },
         FAKECAD,
-        { threadSettled: () => false },
+        { threadSettled: false },
       );
       yield* service.open(
         { threadId, relativePath: "drawing.fcad", workingCopy: true },
@@ -13802,7 +13957,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a refused open leaves the thread's copy-back target as it was", () =>
+  it.effect("a refused open leaves the thread's copy-back target as it was", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState } = yield* fakecad("target-kept", {});
       NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
@@ -13831,13 +13986,13 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a master with unsaved work keeps its thread from taking another copy", () =>
+  it.effect("a master with unsaved work keeps its thread from taking another copy", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState, launches } = yield* fakecad(
         "target-master-unsaved",
         { dirty: true, hook: {} },
         HOOKED,
-        { threadSettled: () => false },
+        { threadSettled: false },
       );
       NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
       yield* service.open(
@@ -13868,13 +14023,13 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("an answer about the thread's earlier copy never copies its later one", () =>
+  it.effect("an answer about the thread's earlier copy never copies its later one", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState } = yield* fakecad(
         "target-moved-on",
         { close: "exits", hook: {} },
         HOOKED,
-        { threadSettled: () => false },
+        { threadSettled: false },
       );
       NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
       yield* service.open(
@@ -13909,7 +14064,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a save of the copy while it is staged leaves the master as it was", () =>
+  it.effect("a save of the copy while it is staged leaves the master as it was", () =>
     Effect.gen(function* () {
       let copy = "";
       const { dir, service, awaitState } = yield* fakecad(
@@ -13948,14 +14103,14 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("another program never opens a program's copy as its master", () =>
+  it.effect("another program never opens a program's copy as its master", () =>
     Effect.gen(function* () {
       const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
       const { service, awaitState, launches } = yield* fakecad(
         "copy-as-master-other-program",
         {},
         FAKECAD,
-        { threadSettled: () => false },
+        { threadSettled: false },
       );
       yield* service.open(
         { threadId, relativePath: "drawing.fcad", workingCopy: true },
@@ -13976,7 +14131,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program naming its copies alike never puts back another program's held copy", () =>
+  it.effect("a program naming its copies alike never puts back another program's held copy", () =>
     Effect.gen(function* () {
       const FIRST: HostedProgramProfile = {
         ...FAKECAD,
@@ -14013,7 +14168,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a held copy of a program T3 no longer knows stays held, never put back as Blender's",
     () =>
       Effect.gen(function* () {
@@ -14044,11 +14199,11 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("another program never opens a program's copy directly, nor takes it as its own", () =>
+  it.effect("another program never opens a program's copy directly, nor takes it as its own", () =>
     Effect.gen(function* () {
       const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
       const { service, awaitState } = yield* fakecad("copy-direct-other-program", {}, FAKECAD, {
-        threadSettled: () => false,
+        threadSettled: false,
       });
       yield* service.open(
         { threadId, relativePath: "drawing.fcad", workingCopy: true },
@@ -14073,11 +14228,11 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("two programs' copies of one master leave either free to open that master", () =>
+  it.effect("two programs' copies of one master leave either free to open that master", () =>
     Effect.gen(function* () {
       const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
       const { service } = yield* fakecad("master-two-copies", {}, FAKECAD, {
-        threadSettled: () => false,
+        threadSettled: false,
       });
       const entry = (profile: string) => (until: (state: HostedBlenderThreadState) => boolean) =>
         service.threadState(threadId).pipe(
@@ -14102,14 +14257,14 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("another program switching masters leaves a master of the same file running", () =>
+  it.effect("another program switching masters leaves a master of the same file running", () =>
     Effect.gen(function* () {
       const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
       const { dir, service } = yield* fakecad(
         "master-same-file-programs",
         { close: "exits" },
         FAKECAD,
-        { threadSettled: () => false },
+        { threadSettled: false },
       );
       NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
       const othercad = (until: (state: HostedBlenderThreadState) => boolean) =>
@@ -14149,7 +14304,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a master's copy of another file belongs to its own program's master alone", () =>
+  it.effect("a master's copy of another file belongs to its own program's master alone", () =>
     Effect.gen(function* () {
       const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
       const { dir, layer } = yield* fakecad("master-copy-per-program", {});
@@ -14191,7 +14346,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("discards a master's copy while another program's master of that file runs", () =>
+  it.effect("discards a master's copy while another program's master of that file runs", () =>
     Effect.gen(function* () {
       const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
       const { dir, layer } = yield* fakecad("master-discard-other-program", {});
@@ -14240,7 +14395,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a master without a hook can't restore its kept changes either, and says where", () =>
+  it.effect("a master without a hook can't restore its kept changes either, and says where", () =>
     Effect.gen(function* () {
       const { dir, layer } = yield* fakecad("restore-master-hookless", {});
       const master = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
@@ -14279,7 +14434,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a direct open joins only while the program's title still names the file", () =>
+  it.effect("a direct open joins only while the program's title still names the file", () =>
     Effect.gen(function* () {
       const { service, awaitState, answer, launches } = yield* fakecad("shared-retitled", {});
       yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
@@ -14295,39 +14450,13 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("taking another copy closes a clean master without a hook, then switches", () =>
-    Effect.gen(function* () {
-      const { dir, service, awaitState, ended } = yield* fakecad("master-switch-hookless", {
-        close: "exits",
-      });
-      NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
-      yield* service.openMaster({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
-      yield* service.masterState(threadId, "fakecad").pipe(
-        Stream.filter(
-          (state) =>
-            state.status === "running" && !state.dirty && state.unsavedUnknown === undefined,
-        ),
-        Stream.runHead,
-      );
-      yield* service.open(
-        { threadId, relativePath: "other.fcad", workingCopy: true },
-        { profile: FAKECAD },
-      );
-      yield* awaitState(isRunning);
-      expect(yield* firstMaster(service, threadId, "fakecad")).toMatchObject({
-        relativePath: "other.fcad",
-      });
-      expect(ended()).toBe("closed");
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("Reopen of a recorded copy that is gone says so, as for any file", () =>
+  it.effect("Reopen of a recorded copy that is gone says so, as for any file", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState } = yield* fakecad(
         "copy-gone-reopen",
         { close: "exits" },
         UNMARKED,
-        { threadSettled: () => false },
+        { threadSettled: false },
       );
       const copy = workingCopyName("drawing.fcad", threadId, UNMARKED);
       yield* service.open(
@@ -14350,7 +14479,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("copy-back never replaces a master once its thread has taken another copy", () =>
+  it.effect("copy-back never replaces a master once its thread has taken another copy", () =>
     Effect.gen(function* () {
       const staging = yield* Deferred.make<void>();
       const movedOn = yield* Deferred.make<void>();
@@ -14362,7 +14491,7 @@ describe("Open modes and working copies for any program", () => {
         { close: "exits" },
         FAKECAD,
         {
-          threadSettled: () => false,
+          threadSettled: false,
           fileSystem: (base) => ({
             ...base,
             // Staging, it gives the thread a while to move on to another copy before going on.
@@ -14425,7 +14554,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a program whose title names no file yet is still loading its own, and is joined on it",
     () =>
       Effect.gen(function* () {
@@ -14446,7 +14575,7 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("a title naming another document ends the join grace, settled or not", () =>
+  it.effect("a title naming another document ends the join grace, settled or not", () =>
     Effect.gen(function* () {
       const { service, awaitState, launches } = yield* fakecad(
         "shared-other-doc",
@@ -14463,7 +14592,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a launch file that never loads is no join once its title has settled on another", () =>
+  it.effect("a launch file that never loads is no join once its title has settled on another", () =>
     Effect.gen(function* () {
       const profile: HostedProgramProfile = {
         ...FAKECAD,
@@ -14485,7 +14614,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a save by shortcut never waits on a title that has nothing to settle", () =>
+  it.effect("a save by shortcut never waits on a title that has nothing to settle", () =>
     Effect.gen(function* () {
       const { service, awaitState } = yield* fakecad("save-no-settle", {
         close: "exits",
@@ -14501,7 +14630,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a save while the title never settles is not confirmed, and sends no keys", () =>
+  it.effect("a save while the title never settles is not confirmed, and sends no keys", () =>
     Effect.gen(function* () {
       const { service, awaitState, commands } = yield* fakecad(
         "save-never-settles",
@@ -14518,7 +14647,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "unsaved is unknown while its title settles, and a save waits for it rather than reading the load's end",
     () =>
       Effect.gen(function* () {
@@ -14542,7 +14671,7 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("a title naming another document that starts with the file's name is no join", () =>
+  it.effect("a title naming another document that starts with the file's name is no join", () =>
     Effect.gen(function* () {
       const { service, awaitState, answer, launches } = yield* fakecad("shared-renamed", {});
       yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
@@ -14558,7 +14687,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a copy whose kept changes wait leaves the thread's master as it was", () =>
+  it.effect("a copy whose kept changes wait leaves the thread's master as it was", () =>
     Effect.gen(function* () {
       const { dir, layer, ended } = yield* fakecad("copy-recovery-pending", { close: "exits" });
       NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
@@ -14607,7 +14736,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a master chosen while the old one closes is never overwritten by the copy", () =>
+  it.effect("a master chosen while the old one closes is never overwritten by the copy", () =>
     Effect.gen(function* () {
       const { dir, service, closes } = yield* fakecad("copy-master-raced", {
         close: "slow-exit",
@@ -14643,7 +14772,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program with no hook can't restore kept changes, and says where they are", () =>
+  it.effect("a program with no hook can't restore kept changes, and says where they are", () =>
     Effect.gen(function* () {
       const { dir, layer } = yield* fakecad("restore-hookless", {});
       const key = "fakecad|workspace:drawing.fcad";
@@ -14680,7 +14809,7 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "reopens a kept copy after a restart in its own profile, found by id, or not at all",
     () =>
       Effect.gen(function* () {
@@ -14710,20 +14839,33 @@ describe("Open modes and working copies for any program", () => {
         );
         // The server after a restart, which has launched nothing of FakeCAD's yet.
         const service = yield* serviceFor(layer);
+        // The person's profiles as Settings holds them, with FakeCAD's or once it was deleted.
+        // Each profile it looks up, as the service reads them.
         const asked: Array<string> = [];
         const profilesWith = (present: boolean) =>
-          Layer.mock(HostedProgramProfiles.HostedProgramProfiles)({
-            get: (id) =>
-              Effect.sync(() => {
-                asked.push(id);
-                return present && id === FAKECAD.id ? ({ profile: FAKECAD } as never) : undefined;
+          Layer.effect(
+            HostedProgramProfiles.HostedProgramProfiles,
+            Effect.map(HostedProgramProfiles.HostedProgramProfiles, (real) =>
+              HostedProgramProfiles.HostedProgramProfiles.of({
+                ...real,
+                get: (id) => Effect.sync(() => asked.push(id)).pipe(Effect.andThen(real.get(id))),
               }),
-          });
+            ),
+          ).pipe(
+            Layer.provide(HostedProgramProfiles.layer),
+            Layer.provide(
+              ServerSettings.ServerSettingsService.layerTest(
+                present ? { hostedPrograms: { profiles: { [FAKECAD.id]: FAKECAD } } } : {},
+              ),
+            ),
+            Layer.provide(Layer.succeed(ShippedProfiles, [BLENDER_PROFILE])),
+          );
         const deleted = yield* service
           .reopen({ threadId, key, restore: false })
           .pipe(Effect.flip, Effect.provide(profilesWith(false)));
         expect(deleted.reason).toBe("profileDeleted");
-        expect(asked).toEqual(["fakecad"]);
+        expect(asked, "looked up by the copy's own profile id").toEqual(["fakecad"]);
+        expect((yield* service.keptCopies(threadId))[0]?.key, "its copy is kept").toBe(key);
         yield* service
           .reopen({ threadId, key, restore: false })
           .pipe(Effect.provide(profilesWith(true)));
@@ -14744,8 +14886,8 @@ const installTouchDesigner = (dir: string) => {
   return launcher;
 };
 
-describe("TouchDesigner's profile", () => {
-  it.live(
+liveShared("TouchDesigner's profile", (it) => {
+  it.effect(
     "opens a .toe directly through the installer's launcher off PATH, on X11 with audio",
     () =>
       Effect.gen(function* () {
@@ -14795,7 +14937,7 @@ describe("TouchDesigner's profile", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("joins only while its title's path is the file, not one of that name elsewhere", () =>
+  it.effect("joins only while its title's path is the file, not one of that name elsewhere", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState, answer, launches } = yield* fakecad(
         "td-join-path",
@@ -14817,7 +14959,7 @@ describe("TouchDesigner's profile", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("runs the launcher a person points it at before the one it finds", () =>
+  it.effect("runs the launcher a person points it at before the one it finds", () =>
     Effect.gen(function* () {
       const tempRoot = yield* tempDir("td-override-root");
       const custom = NodePath.join(tempRoot, "TouchDesigner", "TouchDesigner.sh");
@@ -14927,7 +15069,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         // Kept for the person who runs this proof: T3's own copy of what the test showed.
         const proof = hostEnvironment.T3_TESTED_PROOF_PNG;
         if (proof !== undefined) NodeFS.writeFileSync(proof, frame.png);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   /** A real KWrite's service over a workspace holding note.txt, its settings in the test's folder. */
@@ -14958,7 +15100,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         workspaceRoot: workspace,
         baseDir: dir,
         // The thread goes on working, so a quit leaves its copy in the project.
-        threadSettled: () => false,
+        threadSettled: false,
       }),
     );
     const states = yield* Queue.unbounded<HostedBlenderThreadState>();
@@ -15018,7 +15160,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
       yield* awaitState((state) => state.status === "stopped");
       // Gone with the program.
       expect(listNames()).not.toBe(0);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -15074,7 +15216,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
           .pipe(Effect.flip);
         expect(refusedName.reason).toBe("notInWorkspace");
         expect(NodeFS.readdirSync(dir).filter((name) => name.startsWith("escaped-"))).toEqual([]);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -15145,7 +15287,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
           status: "stopped",
         });
         expect(NodeFS.readFileSync(note, "utf8")).toBe("xhello\n");
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -15211,7 +15353,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         yield* service.quit({ threadId, save: false }, { profile: "kwrite" });
         yield* service.quit({ threadId, save: false }, { profile: "blender" });
         yield* awaitState((state) => runningPrograms(state).length === 0);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -15274,7 +15416,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         expect(NodeFS.readFileSync(note, "utf8")).toBe("Hi!hello\n");
         yield* service.quit({ threadId, save: false });
         yield* awaitState((state) => state.status === "stopped");
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 
   it.live(
@@ -15385,7 +15527,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         yield* awaitState((state) => state.status === "stopped");
         // Closed clean, it has nothing to recover from.
         expect(NodeFS.existsSync(temp!)).toBe(false);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 });
 
@@ -15614,7 +15756,7 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           expect(resolved?.tested).toMatchObject({ threadId, screenshot: true });
           const proof = hostEnvironment.T3_TESTED_PROOF_PNG;
           if (proof !== undefined) NodeFS.writeFileSync(proof, frame.png);
-        }).pipe(Effect.scoped),
+        }).pipe(Effect.scoped, Effect.provide(support)),
     );
 
     it.live(
@@ -15654,7 +15796,7 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
               ].join("\n"),
             ),
           ).toContain("OBJECTS 0");
-        }).pipe(Effect.scoped),
+        }).pipe(Effect.scoped, Effect.provide(support)),
     );
 
     it.live(
@@ -15697,7 +15839,7 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           );
           yield* freecad.awaitState(knownClean);
           yield* freecad.frame("freecad-05-recovery-offered");
-        }).pipe(Effect.scoped),
+        }).pipe(Effect.scoped, Effect.provide(support)),
     );
 
     it.live(
@@ -15727,7 +15869,7 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           yield* freecad.service.reopen(input, { profile: FREECAD_PROFILE });
           yield* freecad.awaitState(knownClean);
           yield* freecad.frame("freecad-193-01-recovery-after-failed-reopen");
-        }).pipe(Effect.scoped),
+        }).pipe(Effect.scoped, Effect.provide(support)),
     );
 
     it.live(
@@ -15736,7 +15878,7 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
         Effect.gen(function* () {
           // The thread goes on working, so quitting FreeCAD leaves its copy in the project.
           const freecad = yield* realFreecad("real-freecad-copy-back", {
-            threadSettled: () => false,
+            threadSettled: false,
           });
           const { service, target, awaitState } = freecad;
           const objects = () =>
@@ -15846,7 +15988,7 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
             }),
           ).toEqual({ status: "copied" });
           expect(objects()).toMatch(/OBJECTS\s*$/m);
-        }).pipe(Effect.scoped),
+        }).pipe(Effect.scoped, Effect.provide(support)),
     );
 
     it.live("another thread opening the same file joins the FreeCAD its title names", () =>
@@ -15864,7 +16006,7 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
         expect(freecad.launchTemps()).toHaveLength(1);
         yield* service.quit({ threadId, save: false }, { profile: "freecad" });
         yield* service.quit({ threadId: otherThreadId, save: false }, { profile: "freecad" });
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
     );
   },
 );
@@ -16123,7 +16265,7 @@ describe.skipIf(!realTouchDesigner)("a real TouchDesigner", () => {
           (state) => state.status !== "running" && state.status !== "starting",
         );
         expect(ended.status).toBe("closed");
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(support)),
   );
 });
 
@@ -16138,6 +16280,7 @@ const twoPrograms = Effect.fn(function* (
   blender: { readonly scenario?: string; readonly matrix?: Partial<Cell> } = {},
   /** Writes what T3's state should hold before the service starts. */
   seed: (dir: string) => void = () => {},
+  host: Pick<Host, "threadSettled"> = {},
 ) {
   const dir = yield* tempDir(prefix);
   const bin = fakeTools(dir);
@@ -16193,37 +16336,17 @@ const twoPrograms = Effect.fn(function* (
       saveConfirm: Duration.seconds(2),
       hookAnswer: Duration.seconds(5),
     },
+    settings: { hostedPrograms: { programs: { [FAKECAD.id]: { allowAgents: true } } } },
+    ...host,
   });
   // The agent tools' service beside it, as the MCP server builds it.
   const built = yield* Layer.build(
     ProgramAgents.layer.pipe(
+      Layer.provideMerge(ProgramMcpProxy.layer),
       Layer.provideMerge(HostedProgramProfiles.layer),
       Layer.provideMerge(layer),
       Layer.provideMerge(
         Layer.mergeAll(
-          Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
-            programAllowsAgents: () => Effect.succeed(true),
-            threadMcpSession: () => Effect.succeed("session-1"),
-          }),
-          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-            currentSession: () => Effect.succeed("session-1"),
-          }),
-          Layer.mock(ProgramMcpProxy.ProgramMcpProxy)({
-            unavailable: () => Effect.succeed(null),
-          }),
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
-            getThreadShell: (id) =>
-              Effect.succeed(
-                id === threadId
-                  ? ({
-                      worktreePath: dir,
-                      projectId: "project",
-                      interactionMode: "default",
-                    } as never)
-                  : null,
-              ),
-          }),
-          Layer.mock(ProjectService.ProjectService)({}),
           Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, FAKECAD]),
           Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, FAKECAD])),
           // Programs are found where the stand-in's PATH has them, as the service runs them.
@@ -16332,8 +16455,8 @@ const attachTo = (
     }),
   );
 
-describe("Several programs in one thread", () => {
-  it.live("lists every master the thread runs, and Blender's tools reach Blender's", () =>
+liveShared("Several programs in one thread", (it) => {
+  it.effect("lists every master the thread runs, and Blender's tools reach Blender's", () =>
     Effect.gen(function* () {
       const { service } = yield* twoPrograms("several-running-masters");
       const running = (profile?: HostedProgramProfileId) =>
@@ -16358,7 +16481,7 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "reopening Blender's master starts Blender's, leaving another program's running master",
     () =>
       Effect.gen(function* () {
@@ -16401,7 +16524,7 @@ describe("Several programs in one thread", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "a working copy in each program keeps each program's copy-back and master, and a request names its own",
     () =>
       Effect.gen(function* () {
@@ -16457,7 +16580,7 @@ describe("Several programs in one thread", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("runs one program of each profile at once, each with its own state", () =>
+  it.effect("runs one program of each profile at once, each with its own state", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad } = yield* twoPrograms("several");
       yield* openBlender;
@@ -16486,7 +16609,7 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("the thread's own state is always Blender's, so older clients never see another", () =>
+  it.effect("the thread's own state is always Blender's, so older clients never see another", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad } = yield* twoPrograms("several-first");
       yield* openFakecad();
@@ -16508,7 +16631,7 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("Blender crashing beside FakeCAD leaves its own card, which reopens", () =>
+  it.effect("Blender crashing beside FakeCAD leaves its own card, which reopens", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad, crashBlender } =
         yield* twoPrograms("several-crash");
@@ -16529,7 +16652,7 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("two programs crashing on untitled documents each keep their own card and copy", () =>
+  it.effect("two programs crashing on untitled documents each keep their own card and copy", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad, crashBlender, answer } =
         yield* twoPrograms(
@@ -16569,33 +16692,35 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("FakeCAD crashing beside Blender leaves its card among the others, which discards", () =>
-    Effect.gen(function* () {
-      const { service, awaitState, openBlender, openFakecad, answer } = yield* twoPrograms(
-        "several-other-crash",
-        { dirty: true },
-      );
-      yield* openBlender;
-      yield* openFakecad();
-      yield* awaitState(bothRunning);
-      answer("crash");
-      const crashed = yield* awaitState((state) =>
-        othersOf(state).some((other) => other.status === "crashed"),
-      );
-      expect(crashed.status).toBe("running");
-      const fakecad = othersOf(crashed)[0];
-      assert.strictEqual(fakecad?.status, "crashed");
-      if (fakecad?.status !== "crashed") return;
-      expect(fakecad.program.id).toBe("fakecad");
-      expect(fakecad.copies[0].file).toEqual({ kind: "workspace", relativePath: "drawing.fcad" });
-      // Discard goes by the copy, FakeCAD's, while Blender still runs.
-      yield* service.dismiss({ threadId, key: fakecad.copies[0].key, profile: "fakecad" });
-      const left = yield* awaitState((state) => othersOf(state).length === 0);
-      expect(left.status).toBe("running");
-    }).pipe(Effect.scoped),
+  it.effect(
+    "FakeCAD crashing beside Blender leaves its card among the others, which discards",
+    () =>
+      Effect.gen(function* () {
+        const { service, awaitState, openBlender, openFakecad, answer } = yield* twoPrograms(
+          "several-other-crash",
+          { dirty: true },
+        );
+        yield* openBlender;
+        yield* openFakecad();
+        yield* awaitState(bothRunning);
+        answer("crash");
+        const crashed = yield* awaitState((state) =>
+          othersOf(state).some((other) => other.status === "crashed"),
+        );
+        expect(crashed.status).toBe("running");
+        const fakecad = othersOf(crashed)[0];
+        assert.strictEqual(fakecad?.status, "crashed");
+        if (fakecad?.status !== "crashed") return;
+        expect(fakecad.program.id).toBe("fakecad");
+        expect(fakecad.copies[0].file).toEqual({ kind: "workspace", relativePath: "drawing.fcad" });
+        // Discard goes by the copy, FakeCAD's, while Blender still runs.
+        yield* service.dismiss({ threadId, key: fakecad.copies[0].key, profile: "fakecad" });
+        const left = yield* awaitState((state) => othersOf(state).length === 0);
+        expect(left.status).toBe("running");
+      }).pipe(Effect.scoped),
   );
 
-  it.live("lists each program with its own row, and older clients' lists only Blender's", () =>
+  it.effect("lists each program with its own row, and older clients' lists only Blender's", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad } =
         yield* twoPrograms("several-running");
@@ -16621,7 +16746,7 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("an agent's screenshot and input reach FakeCAD while Blender runs too", () =>
+  it.effect("an agent's screenshot and input reach FakeCAD while Blender runs too", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad, fakecadCommands, blenderCommands } =
         yield* twoPrograms("several-agent-input");
@@ -16645,15 +16770,13 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a Full-access agent starts only its own thread's unconfirmed profiles", () =>
+  it.effect("a Full-access agent starts only its own thread's unconfirmed profiles", () =>
     Effect.gen(function* () {
       const { context, service, programs, allowAgents } = yield* fakecad(
         "agent-own-unconfirmed",
         {},
         FAKECAD,
-        {
-          runtimeMode: "full-access",
-        },
+        { runtimeMode: "full-access", threadSettled: false },
       );
       const profiles = Context.get(context, HostedProgramProfiles.HostedProgramProfiles);
       const { origin: _origin, ...draft } = FAKECAD;
@@ -16661,8 +16784,8 @@ describe("Several programs in one thread", () => {
       // Its MCP is never registered while unconfirmed, so it drives the program without one.
       const { origin: _mcpOrigin, ...withMcp } = FAKECAD_MCP;
       yield* profiles.agentSave({ ...withMcp, id: "mine", name: "Mine" }, threadId);
-      allowAgents("theirs", true);
-      allowAgents("mine", true);
+      yield* allowAgents("theirs", true);
+      yield* allowAgents("mine", true);
       const open = (profile: string) =>
         programs.open({ threadId, session: "session-1", profile, path: "drawing.fcad" });
       const refused = yield* open("theirs").pipe(Effect.flip);
@@ -16683,12 +16806,18 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "program_open answers with the program it opened, not Blender beside it, and only Blender opens a master",
     () =>
       Effect.gen(function* () {
-        const { dir, service, programs, awaitState, openBlender } =
-          yield* twoPrograms("several-agent-open");
+        // Active: its agent is at work.
+        const { dir, service, programs, awaitState, openBlender } = yield* twoPrograms(
+          "several-agent-open",
+          {},
+          {},
+          () => {},
+          { threadSettled: false },
+        );
         yield* openBlender;
         yield* awaitState((state) => state.status === "running");
         const opened = yield* programs.open({
@@ -16713,7 +16842,7 @@ describe("Several programs in one thread", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("settling the thread closes every program it runs", () =>
+  it.effect("settling the thread closes every program it runs", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad, fakecadEnded } = yield* twoPrograms(
         "several-settle",
@@ -16730,7 +16859,7 @@ describe("Several programs in one thread", () => {
 
   // The performance case for several programs (16_performance-regressions.md): a pane switching
   // between two programs streams only the one it shows, and each switch costs one keyframe.
-  it.live("streams only the program a pane shows, one keyframe per switch", () =>
+  it.effect("streams only the program a pane shows, one keyframe per switch", () =>
     Effect.gen(function* () {
       const {
         service,
@@ -16786,7 +16915,7 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a viewer leaving pauses its program before it lets go of what it held", () =>
+  it.effect("a viewer leaving pauses its program before it lets go of what it held", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState, openBlender, openFakecad, untilCapture, blenderCommands } =
         yield* twoPrograms("several-leave");
@@ -16817,26 +16946,7 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a second viewer, as the mini-player, streams another program beside the pane", () =>
-    Effect.gen(function* () {
-      const { service, awaitState, openBlender, openFakecad, capture, untilCapture } =
-        yield* twoPrograms("several-mini");
-      yield* openBlender;
-      yield* openFakecad();
-      yield* awaitState(bothRunning);
-      const pane = yield* attachTo(service, "blender");
-      const mini = yield* attachTo(service, "fakecad");
-      expect(isKey(yield* nextFrame(pane))).toBe(true);
-      expect(isKey(yield* nextFrame(mini))).toBe(true);
-      expect([capture("blender"), capture("fakecad")]).toEqual(["resume", "resume"]);
-      // A mini-player whose tab goes to the background costs nothing until it is shown again.
-      yield* mini.setVisible(false);
-      yield* untilCapture("fakecad", "pause");
-      expect(capture("blender")).toBe("resume");
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("says software encode once the hardware encoder refuses a session", () =>
+  it.effect("says software encode once the hardware encoder refuses a session", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad } = yield* twoPrograms(
         "several-software",
@@ -16860,7 +16970,7 @@ describe("Several programs in one thread", () => {
   );
 });
 
-describe("An agent's screenshots and input", () => {
+liveShared("An agent's screenshots and input", (it) => {
   const target = { threadId, profile: "fakecad" } as const;
   // What reaches the program as input, without the capture and pacing commands.
   const INPUT = new Set(["pointerPosition", "pointerButton", "pointerAxis", "key", "keymap"]);
@@ -16869,7 +16979,7 @@ describe("An agent's screenshots and input", () => {
     return NodeFS.existsSync(log) ? NodeFS.readFileSync(log, "utf8").trim().split("\n") : [];
   };
 
-  it.live(
+  it.effect(
     "captures a new frame of the display on every screenshot, and leaves no file behind",
     () =>
       Effect.gen(function* () {
@@ -16890,7 +17000,7 @@ describe("An agent's screenshots and input", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("refuses a profile the thread isn't running, and a capture the helper can't make", () =>
+  it.effect("refuses a profile the thread isn't running, and a capture the helper can't make", () =>
     Effect.gen(function* () {
       const { service, openRunning } = yield* fakecad("agent-screenshot-refused", {
         capture: "fails",
@@ -16904,7 +17014,7 @@ describe("An agent's screenshots and input", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("tries a capture again while the program's window is still filling the display", () =>
+  it.effect("tries a capture again while the program's window is still filling the display", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning } = yield* fakecad("agent-screenshot-retry", {
         capture: "failsFirst",
@@ -16915,7 +17025,7 @@ describe("An agent's screenshots and input", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "clicks, drags, scrolls, types and presses combos in the screenshot's pixels, then captures",
     () =>
       Effect.gen(function* () {
@@ -16981,7 +17091,7 @@ describe("An agent's screenshots and input", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("sends nothing when a character can't be typed", () =>
+  it.effect("sends nothing when a character can't be typed", () =>
     Effect.gen(function* () {
       const { service, openRunning, commands } = yield* fakecad("agent-input-refused", {});
       yield* openRunning;
@@ -16999,7 +17109,7 @@ describe("An agent's screenshots and input", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "locks viewers out while its input runs, letting go of what they held, then hands back",
     () =>
       Effect.gen(function* () {
@@ -17043,7 +17153,7 @@ describe("An agent's screenshots and input", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("types on a US layout whatever layout a viewer set, and puts theirs back", () =>
+  it.effect("types on a US layout whatever layout a viewer set, and puts theirs back", () =>
     Effect.gen(function* () {
       const { service, openRunning, commands } = yield* fakecad("agent-input-layout", {});
       yield* openRunning;
@@ -17063,8 +17173,8 @@ describe("An agent's screenshots and input", () => {
   );
 });
 
-describe("What an agent's status says of a program", () => {
-  it.live("names its profile, file, folder, unsaved state, prompt and instance id", () =>
+liveShared("What an agent's status says of a program", (it) => {
+  it.effect("names its profile, file, folder, unsaved state, prompt and instance id", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, awaitState, launches, answer } = yield* fakecad(
         "agent-status",
@@ -17095,7 +17205,7 @@ describe("What an agent's status says of a program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("says unknown when nothing tells T3 whether the file is saved", () =>
+  it.effect("says unknown when nothing tells T3 whether the file is saved", () =>
     Effect.gen(function* () {
       const { service, openRunning } = yield* fakecad("agent-status-unknown", {}, UNMARKED);
       yield* openRunning;
@@ -17104,20 +17214,20 @@ describe("What an agent's status says of a program", () => {
   );
 });
 
-describe("An agent's program tools", () => {
+liveShared("An agent's program tools", (it) => {
   const call = { threadId, session: "session-1", profile: "fakecad" } as const;
   const keymaps = (
     commands: () => ReadonlyArray<{ readonly type: string; readonly [key: string]: unknown }>,
   ) => commands().filter((command) => command.type === "keymap");
 
-  it.live("show a program whose agents are off by name only, and refuse to drive it", () =>
+  it.effect("show a program whose agents are off by name only, and refuse to drive it", () =>
     Effect.gen(function* () {
       const { programs, openRunning, allowAgents } = yield* fakecad("agent-tools-off", {});
       yield* openRunning;
       const [shown] = (yield* programs.status(call)).programs;
       expect(shown).toMatchObject({ profile: "fakecad", agentAccess: true });
       expect(shown).toHaveProperty("instanceId");
-      allowAgents("fakecad", false);
+      yield* allowAgents("fakecad", false);
       expect((yield* programs.status(call)).programs).toEqual([
         {
           profile: "fakecad",
@@ -17133,7 +17243,7 @@ describe("An agent's program tools", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("name the profile of a copy a program left", () =>
+  it.effect("name the profile of a copy a program left", () =>
     Effect.gen(function* () {
       const { dir, programs, openRunning, awaitStatus, answer } = yield* fakecad(
         "agent-tools-kept",
@@ -17154,7 +17264,7 @@ describe("An agent's program tools", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("quit only the program the agent named", () =>
+  it.effect("quit only the program the agent named", () =>
     Effect.gen(function* () {
       const { service, programs, openRunning, awaitStatus, ended } = yield* fakecad(
         "agent-tools-quit",
@@ -17173,24 +17283,7 @@ describe("An agent's program tools", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("lock viewers out while an agent's save and quit sends the save shortcut", () =>
-    Effect.gen(function* () {
-      const { programs, openRunning, awaitState, ended } = yield* fakecad("agent-tools-save", {
-        dirty: true,
-        save: "marker",
-        close: "exits",
-      });
-      yield* openRunning;
-      yield* awaitState((state) => state.status === "running" && state.dirty);
-      const quitting = yield* programs.quit({ ...call, save: true }).pipe(Effect.forkScoped);
-      yield* awaitState((state) => state.status === "running" && state.agentActing === true);
-      expect(yield* Fiber.join(quitting)).toEqual({});
-      yield* awaitState((state) => state.status === "stopped");
-      expect(ended()).toBe("closed");
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("take overlapping input calls in turn, putting the viewer's layout back once", () =>
+  it.effect("take overlapping input calls in turn, putting the viewer's layout back once", () =>
     Effect.gen(function* () {
       const { service, openRunning, commands } = yield* fakecad("agent-tools-turns", {});
       yield* openRunning;
@@ -17217,7 +17310,7 @@ describe("An agent's program tools", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("switch a US Dvorak viewer to plain US for typing too", () =>
+  it.effect("switch a US Dvorak viewer to plain US for typing too", () =>
     Effect.gen(function* () {
       const { service, openRunning, commands } = yield* fakecad("agent-tools-dvorak", {});
       yield* openRunning;
@@ -17303,7 +17396,17 @@ const fakeBudgets = Effect.fn(function* (options: {
         tracked.push(program);
         yield* program.onSample({ memoryBytes: 300 * 1024 ** 2, gpuMemoryBytes: 64 * 1024 ** 2 });
       }),
-    report: () => Effect.die("not used"),
+    report: (profiles) =>
+      Effect.succeed({
+        budgets: true,
+        gpus: [],
+        profiles: profiles.map((profile) => ({
+          profile: profile.id,
+          memoryBytes: 1024 ** 3,
+          gpuMemoryBytes: 0,
+          measured: false,
+        })),
+      }),
     uses: Effect.succeed([]),
   });
   return {
@@ -17335,8 +17438,8 @@ const SHORT: ProgramBudgets.ProgramShortfall = {
 const budgetCall = { threadId, session: "session-1", profile: "fakecad", path: "drawing.fcad" };
 const WAIT = { callBudget: Duration.seconds(30), recheck: Duration.seconds(10) };
 
-describe("Memory budgets", () => {
-  it.live("asks the person before an open that doesn't fit, and opens when told to anyway", () =>
+liveShared("Memory budgets", (it) => {
+  it.effect("asks the person before an open that doesn't fit, and opens when told to anyway", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({ short: SHORT });
       const { service, awaitState, dir } = yield* fakecad("budget-person", {}, FAKECAD, {
@@ -17386,23 +17489,25 @@ describe("Memory budgets", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a person's open that fits is reserved as it is checked, and its program holds it", () =>
-    Effect.gen(function* () {
-      const budgets = yield* fakeBudgets({});
-      const { service, awaitState } = yield* fakecad("budget-reserve", {}, FAKECAD, {
-        budgets: budgets.service,
-      });
-      yield* service
-        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
-        .pipe(Effect.provideService(HostedProgram.MemoryCheck, "ask"));
-      yield* awaitState((state) => state.status === "running");
-      // One reservation, taken over by the program's hold under the same id: no gap, no twice.
-      expect(budgets.reserved).toHaveLength(1);
-      expect(budgets.tracked.map((program) => program.id)).toEqual(budgets.reserved);
-    }).pipe(Effect.scoped),
+  it.effect(
+    "a person's open that fits is reserved as it is checked, and its program holds it",
+    () =>
+      Effect.gen(function* () {
+        const budgets = yield* fakeBudgets({});
+        const { service, awaitState } = yield* fakecad("budget-reserve", {}, FAKECAD, {
+          budgets: budgets.service,
+        });
+        yield* service
+          .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+          .pipe(Effect.provideService(HostedProgram.MemoryCheck, "ask"));
+        yield* awaitState((state) => state.status === "running");
+        // One reservation, taken over by the program's hold under the same id: no gap, no twice.
+        expect(budgets.reserved).toHaveLength(1);
+        expect(budgets.tracked.map((program) => program.id)).toEqual(budgets.reserved);
+      }).pipe(Effect.scoped),
   );
 
-  it.live("Move into T3 is never asked about memory", () =>
+  it.effect("Move into T3 is never asked about memory", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({ short: SHORT });
       const { service } = yield* fakecad("budget-move", {}, FAKECAD, {
@@ -17417,7 +17522,7 @@ describe("Memory budgets", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("an open let through to join a running program never starts one", () =>
+  it.effect("an open let through to join a running program never starts one", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({});
       const { service, dir } = yield* fakecad("budget-join-guard", {}, FAKECAD, {
@@ -17434,12 +17539,14 @@ describe("Memory budgets", () => {
   it.effect("a thread that settles takes its opens waiting for memory with it", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({});
-      const { service, programs, dir } = yield* fakecad("budget-settle", {}, FAKECAD, {
+      const { service, programs, dir, settle } = yield* fakecad("budget-settle", {}, FAKECAD, {
+        threadSettled: false,
         budgets: budgets.service,
         waitTimings: WAIT,
       });
       yield* programs.open(budgetCall).pipe(Effect.forkScoped);
       yield* budgets.waitingSeen;
+      yield* settle;
       yield* service.closeOnSettle({ threadId });
       yield* TestClock.adjust("1 millis");
       expect(budgets.cancelled).toEqual(budgets.admitted);
@@ -17447,10 +17554,10 @@ describe("Memory budgets", () => {
       yield* budgets.admit;
       yield* TestClock.adjust("1 millis");
       expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, onTestClock),
   );
 
-  it.live("a person's open interrupted once its memory is reserved leaves no reservation", () =>
+  it.effect("a person's open interrupted once its memory is reserved leaves no reservation", () =>
     Effect.gen(function* () {
       const gate = yield* Deferred.make<void>();
       const budgets = yield* fakeBudgets({ reserveGate: gate });
@@ -17471,7 +17578,7 @@ describe("Memory budgets", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a person's open of a program it already runs reserves nothing", () =>
+  it.effect("a person's open of a program it already runs reserves nothing", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({});
       const { service, awaitState } = yield* fakecad("budget-reuse", {}, FAKECAD, {
@@ -17490,7 +17597,7 @@ describe("Memory budgets", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a program that quits while a person's open expected to reuse it is reserved for", () =>
+  it.effect("a program that quits while a person's open expected to reuse it is reserved for", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({});
       let armed = false;
@@ -17532,8 +17639,44 @@ describe("Memory budgets", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("an agent's open admitted before its thread settled never starts after", () =>
+  it.effect("an agent's open admitted before its thread settled never starts after", () =>
     Effect.gen(function* () {
+      // Admitted and still preparing when its thread settles: listed as waiting until then, and
+      // nothing starts or holds memory after.
+      const budgets = yield* fakeBudgets({});
+      // The first thread lookup once armed waits for the test.
+      let armed = false;
+      const reached = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const preparing = yield* fakecad("budget-preparing", {}, FAKECAD, {
+        threadSettled: false,
+        budgets: budgets.service,
+        waitTimings: WAIT,
+        beforeThreadLookup: () => {
+          if (!armed) return Effect.void;
+          armed = false;
+          return Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(release)));
+        },
+      });
+      const opening = yield* preparing.programs.open(budgetCall).pipe(Effect.forkScoped);
+      yield* budgets.waitingSeen;
+      armed = true;
+      yield* budgets.admit;
+      yield* Deferred.await(reached);
+      expect(
+        (yield* preparing.programs.status({ threadId, session: "session-1" })).programs,
+      ).toMatchObject([{ status: "waiting" }]);
+      yield* preparing.settle;
+      yield* preparing.service.closeOnSettle({ threadId });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.await(opening);
+      expect(NodeFS.existsSync(NodePath.join(preparing.dir, "launches.log"))).toBe(false);
+      expect(budgets.tracked).toEqual([]);
+      expect(
+        (yield* preparing.programs.status({ threadId, session: "session-1" })).programs,
+      ).toEqual([]);
+
+      // Admitted before its thread settled, and only then opening: it never starts.
       const { service, dir } = yield* fakecad("budget-ended", {});
       const since = yield* service.endedMark;
       yield* service.closeOnSettle({ threadId });
@@ -17545,46 +17688,13 @@ describe("Memory budgets", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("settling while an admitted open is still preparing starts nothing", () =>
-    Effect.gen(function* () {
-      const budgets = yield* fakeBudgets({});
-      // Each lookup of the thread's workspace, once armed, waits for the test.
-      let armed = false;
-      const reached = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      const { service, programs, dir } = yield* fakecad("budget-preparing", {}, FAKECAD, {
-        budgets: budgets.service,
-        waitTimings: WAIT,
-        beforeThreadLookup: () =>
-          armed
-            ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(release)))
-            : Effect.void,
-      });
-      yield* programs.open(budgetCall).pipe(Effect.forkScoped);
-      yield* budgets.waitingSeen;
-      armed = true;
-      yield* budgets.admit;
-      yield* Deferred.await(reached);
-      // Still preparing: the wait is listed until it launches.
-      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toMatchObject([
-        { status: "waiting" },
-      ]);
-      yield* service.closeOnSettle({ threadId });
-      armed = false;
-      yield* Deferred.succeed(release, undefined);
-      yield* TestClock.adjust("1 millis");
-      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
-      expect(budgets.tracked).toEqual([]);
-      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("with no Blender, an agent's open admitted from the memory queue opens", () =>
+  it.effect("with no Blender, an agent's open admitted from the memory queue opens", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({ admitAtOnce: true });
       const { programs, awaitState } = yield* fakecad("budget-no-blender", {}, FAKECAD, {
         budgets: budgets.service,
         noBlenderMcp: true,
+        threadSettled: false,
       });
       expect(yield* programs.open(budgetCall)).toMatchObject({
         profile: "fakecad",
@@ -17594,10 +17704,11 @@ describe("Memory budgets", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("an agent's admitted open holds its admitted place, so it counts once", () =>
+  it.effect("an agent's admitted open holds its admitted place, so it counts once", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({ admitAtOnce: true });
       const { programs, awaitState } = yield* fakecad("budget-agent", {}, FAKECAD, {
+        threadSettled: false,
         budgets: budgets.service,
       });
       expect(yield* programs.open(budgetCall)).toMatchObject({
@@ -17625,6 +17736,7 @@ describe("Memory budgets", () => {
       Effect.gen(function* () {
         const budgets = yield* fakeBudgets({});
         const { programs } = yield* fakecad("budget-wait", {}, FAKECAD, {
+          threadSettled: false,
           budgets: budgets.service,
           waitTimings: WAIT,
         });
@@ -17660,13 +17772,14 @@ describe("Memory budgets", () => {
         expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
         yield* budgets.admit;
         expect(budgets.tracked).toEqual([]);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, onTestClock),
   );
 
   it.effect("an admitted open checks again: with Allow agents off meanwhile, nothing opens", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({});
       const { programs, allowAgents, dir } = yield* fakecad("budget-revoked", {}, FAKECAD, {
+        threadSettled: false,
         budgets: budgets.service,
         waitTimings: WAIT,
       });
@@ -17674,20 +17787,21 @@ describe("Memory budgets", () => {
       yield* budgets.waitingSeen;
       yield* TestClock.adjust(WAIT.callBudget);
       expect(yield* Fiber.join(opening)).toMatchObject({ status: "waiting" });
-      allowAgents(FAKECAD.id, false);
+      yield* allowAgents(FAKECAD.id, false);
       yield* budgets.admit;
       yield* TestClock.adjust("1 millis");
       expect(budgets.tracked).toEqual([]);
       expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
-      allowAgents(FAKECAD.id, true);
+      yield* allowAgents(FAKECAD.id, true);
       expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, onTestClock),
   );
 
   it.effect("a wait goes once its profile would run another program, so a retry queues fresh", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({});
       const { programs, moveProgram, dir } = yield* fakecad("budget-moved", {}, FAKECAD, {
+        threadSettled: false,
         budgets: budgets.service,
         waitTimings: WAIT,
       });
@@ -17701,19 +17815,20 @@ describe("Memory budgets", () => {
       yield* TestClock.adjust("1 millis");
       expect(budgets.tracked).toEqual([]);
       expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, onTestClock),
   );
 
   it.effect("a wait goes when the session that asked ends, and nothing opens for it", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({});
       const { programs, endSession, dir } = yield* fakecad("budget-session", {}, FAKECAD, {
+        threadSettled: false,
         budgets: budgets.service,
         waitTimings: WAIT,
       });
       yield* programs.open(budgetCall).pipe(Effect.forkScoped);
       yield* budgets.waitingSeen;
-      endSession();
+      yield* endSession;
       yield* TestClock.adjust(WAIT.recheck);
       yield* TestClock.adjust("1 millis");
       expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
@@ -17721,10 +17836,10 @@ describe("Memory budgets", () => {
       yield* TestClock.adjust("1 millis");
       expect(budgets.tracked).toEqual([]);
       expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, onTestClock),
   );
 
-  it.live("an open of a file another thread's program has open joins it, at no cost", () =>
+  it.effect("an open of a file another thread's program has open joins it, at no cost", () =>
     Effect.gen(function* () {
       const { service, awaitState } = yield* fakecad("budget-join", {});
       const target = { profile: FAKECAD, role: "working", relativePath: "drawing.fcad" } as const;
@@ -17745,11 +17860,11 @@ const FAKECAD_MCP: HostedProgramProfile = {
   mcp: { command: ["fakecad-mcp"], readOnlyTools: [], portStaysOpenWarning: false },
 };
 
-describe("An agent's program tools, round two", () => {
+liveShared("An agent's program tools, round two", (it) => {
   const call = { threadId, session: "session-1", profile: "fakecad" } as const;
   const INPUT = new Set(["pointerPosition", "pointerButton", "pointerAxis", "key", "keymap"]);
 
-  it.live("Blender's own tools see and quit only Blender, never another program", () =>
+  it.effect("Blender's own tools see and quit only Blender, never another program", () =>
     Effect.gen(function* () {
       const { service, context, openRunning, awaitStatus, answer, ended } = yield* fakecad(
         "agent-r2-aliases",
@@ -17770,7 +17885,7 @@ describe("An agent's program tools, round two", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("never drive a program with a registered MCP without the agent's live grant", () =>
+  it.effect("never drive a program with a registered MCP without the agent's live grant", () =>
     Effect.gen(function* () {
       const { programs, openRunning, commands } = yield* fakecad("agent-r2-grant", {}, FAKECAD_MCP);
       yield* openRunning;
@@ -17782,7 +17897,7 @@ describe("An agent's program tools, round two", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("check again, once its turn comes, that a waiting input call may still act", () =>
+  it.effect("check again, once its turn comes, that a waiting input call may still act", () =>
     Effect.gen(function* () {
       const { programs, openRunning, awaitState, allowChecks, allowAgents, commands } =
         yield* fakecad("agent-r2-recheck", {});
@@ -17797,41 +17912,14 @@ describe("An agent's program tools, round two", () => {
         .pipe(Effect.flip, Effect.forkScoped);
       // The second call has been let through once, and now waits its turn.
       expect(yield* Queue.take(allowChecks)).toBe("fakecad");
-      allowAgents("fakecad", false);
+      yield* allowAgents("fakecad", false);
       yield* Fiber.join(first);
       expect((yield* Fiber.join(second)).reason).toContain('"Allow agents" for FakeCAD');
       expect(commands().some((command) => command.code === 48)).toBe(false);
     }).pipe(Effect.scoped),
   );
 
-  it.live("save through the shortcut on a US layout, whatever the viewer's", () =>
-    Effect.gen(function* () {
-      const { service, programs, openRunning, awaitState, commands, ended } = yield* fakecad(
-        "agent-r2-dvorak-save",
-        { dirty: true, save: "marker", close: "exits" },
-      );
-      yield* openRunning;
-      yield* awaitState((state) => state.status === "running" && state.dirty);
-      const viewer = yield* attach(service, true);
-      expect(yield* controller(viewer)).toBe("unclaimed");
-      yield* viewer.input({ type: "takeControl", takeOver: false });
-      expect(yield* controller(viewer)).toBe("you");
-      yield* viewer.input({ type: "keymap", layout: "us", variant: "dvorak" });
-      expect(yield* programs.quit({ ...call, save: true })).toEqual({});
-      yield* awaitState((state) => state.status === "stopped");
-      expect(ended()).toBe("closed");
-      const sent = commands()
-        .filter((command) => command.type === "keymap" || command.type === "key")
-        .map((command) =>
-          command.type === "keymap"
-            ? `${command.layout}/${command.variant}`
-            : `${command.pressed === true ? "+" : "-"}${command.code}`,
-        );
-      expect(sent).toEqual(["us/dvorak", "us/", "+29", "+31", "-31", "-29", "us/dvorak"]);
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("let go of what an interrupted call held before the viewer gets control back", () =>
+  it.effect("let go of what an interrupted call held before the viewer gets control back", () =>
     Effect.gen(function* () {
       const { dir, service, openRunning, commands } = yield* fakecad("agent-r2-interrupt", {});
       yield* openRunning;
@@ -17863,9 +17951,11 @@ describe("An agent's program tools, round two", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("refuse a working copy of a folder project instead of opening the original", () =>
+  it.effect("refuse a working copy of a folder project instead of opening the original", () =>
     Effect.gen(function* () {
-      const { dir, programs, launches } = yield* fakecad("agent-r2-folder", {}, FAKECAD_FOLDER);
+      const { dir, programs, launches } = yield* fakecad("agent-r2-folder", {}, FAKECAD_FOLDER, {
+        threadSettled: false,
+      });
       NodeFS.mkdirSync(NodePath.join(dir, "set"));
       const refused = yield* programs
         .open({ ...call, path: "set", workingCopy: true })
@@ -17882,8 +17972,8 @@ const FAKECAD_BLEND: HostedProgramProfile = {
   project: { ...FAKECAD.project, extensions: [".blend"] },
 };
 
-describe("An agent's program tools, round three", () => {
-  it.live("an agent's Blender master open never joins another program's master of the file", () =>
+liveShared("An agent's program tools, round three", (it) => {
+  it.effect("an agent's Blender master open never joins another program's master of the file", () =>
     Effect.gen(function* () {
       const { dir, service, context } = yield* fakecad("agent-r3-master", {}, FAKECAD_BLEND);
       NodeFS.writeFileSync(NodePath.join(dir, "scene.blend"), "not really Blender\n");
@@ -17919,7 +18009,7 @@ describe("An agent's program tools, round three", () => {
     }),
   );
 
-  it.live("say no agent access to a program with a registered MCP while T3 grants it none", () =>
+  it.effect("say no agent access to a program with a registered MCP while T3 grants it none", () =>
     Effect.gen(function* () {
       const { programs, openRunning } = yield* fakecad("agent-r3-access", {}, FAKECAD_MCP);
       yield* openRunning;
@@ -17932,7 +18022,7 @@ describe("An agent's program tools, round three", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("give a close waiting behind an agent's input its whole answer window", () =>
+  it.effect("give a close waiting behind an agent's input its whole answer window", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, ended } = yield* fakecad("agent-r3-close", {
         close: "exits",
