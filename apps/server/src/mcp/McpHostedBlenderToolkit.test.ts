@@ -1396,17 +1396,16 @@ describe("blender_status", () => {
             browserToolsAvailable: false,
             ...(hostedBlender === undefined ? {} : { hostedBlender }),
           });
+          // Blender names its file by the real path, not the link the thread's worktree uses.
+          const copy = "cube.wip-adlinked.blend";
+          host.marker("state.json", {
+            filepath: NodePath.join(NodeFS.realpathSync(host.workspace), copy),
+          });
           expect((yield* call("blender_start", { path: "cube.blend" }, caller)).isError).toBe(
             false,
           );
           expect((yield* call("blender_status", {}, caller)).structuredContent).toMatchObject({
-            blenders: [
-              {
-                file: expect.stringMatching(
-                  new RegExp(`^${NodePath.join(linked, "cube")}\\.wip-[a-z0-9]+\\.blend$`),
-                ),
-              },
-            ],
+            blenders: [{ file: NodePath.join(linked, copy) }],
           });
         }).pipe(Effect.scoped),
       ),
