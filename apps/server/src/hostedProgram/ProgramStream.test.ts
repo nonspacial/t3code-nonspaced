@@ -116,16 +116,77 @@ const streamServer = Effect.fn(function* (service: HostedProgram.HostedProgram["
   });
 });
 
-/** A host running the thread's hosted Blender, and the stream route serving it. */
-const runningBlender = Effect.fn(function* () {
-  const host = yield* makeHostedProgramHost(threadId);
-  const connect = yield* streamServer(host.service);
-  yield* host.service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
-  yield* host.service.threadState(threadId).pipe(
-    Stream.filter((state) => state.status === "running"),
-    Stream.runHead,
+/**
+ * The real service with each viewer's `input` watched: every message it is handed, as it is
+ * handed, and the most handled at once. Each takes a moment, as input does while the helper's
+ * stdin is full.
+ */
+const watchingInput = Effect.fn(function* (service: HostedProgram.HostedProgram["Service"]) {
+  const inputs = yield* Queue.unbounded<unknown>();
+  const handled: Array<unknown> = [];
+  let running = 0;
+  let mostAtOnce = 0;
+  const watched: HostedProgram.HostedProgram["Service"] = {
+    ...service,
+    attachViewer: (id, options) =>
+      service.attachViewer(id, options).pipe(
+        Effect.map((attached) =>
+          attached._tag !== "attached"
+            ? attached
+            : {
+                ...attached,
+                viewer: {
+                  ...attached.viewer,
+                  input: (message) =>
+                    Effect.suspend(() => {
+                      running += 1;
+                      mostAtOnce = Math.max(mostAtOnce, running);
+                      handled.push(message);
+                      Queue.offerUnsafe(inputs, message);
+                      return Effect.yieldNow.pipe(
+                        Effect.andThen(Effect.yieldNow),
+                        Effect.andThen(attached.viewer.input(message)),
+                        Effect.ensuring(Effect.sync(() => (running -= 1))),
+                      );
+                    }),
+                },
+              },
+        ),
+      ),
+  };
+  return {
+    service: watched,
+    /** Every message handed to a viewer's input, in order. */
+    handled: () => handled,
+    /** The next message handed to a viewer's input. */
+    nextInput: Queue.take(inputs),
+    mostAtOnce: () => mostAtOnce,
+  };
+});
+
+/**
+ * A host running the thread's hosted Blender, and the stream route serving it. Under a test
+ * clock, the host and its Blender still run on real time; only the route's own waits don't.
+ */
+const runningBlender = Effect.fn(function* (options?: {
+  readonly testClock?: boolean;
+  readonly watchInput?: boolean;
+}) {
+  const start = Effect.gen(function* () {
+    const host = yield* makeHostedProgramHost(threadId);
+    yield* host.service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
+    yield* host.service.threadState(threadId).pipe(
+      Stream.filter((state) => state.status === "running"),
+      Stream.runHead,
+    );
+    return host;
+  });
+  const host = yield* options?.testClock === true ? TestClock.withLive(start) : start;
+  const watched = yield* watchingInput(host.service);
+  const connect = yield* streamServer(
+    options?.watchInput === true ? watched.service : host.service,
   );
-  return { ...host, connect };
+  return { ...host, connect, watched };
 });
 
 /** Once the helper has every command `viewer` sent before it: the stand-in hides its cursor. */
@@ -137,20 +198,63 @@ const syncPoint = (viewer: Viewer) =>
     yield* viewer.next("cursor");
   });
 
+/** Takes control for `viewer`, reporting the first word it hears as it does. */
+const takeControl = (viewer: Viewer) =>
+  Effect.gen(function* () {
+    expect((yield* viewer.next("control")).controller).toBe("unclaimed");
+    yield* viewer.send({ type: "takeControl", takeOver: false });
+    expect((yield* viewer.next("control")).controller).toBe("you");
+  });
+
+/** The viewer's link as the server has it: answering a ping, or closed. */
+const liveness = (viewer: Viewer) =>
+  viewer
+    .send({ type: "ping" })
+    .pipe(
+      Effect.andThen(
+        Effect.raceFirst(
+          viewer.next("pong").pipe(Effect.as("answers")),
+          viewer.closed.pipe(Effect.as("closed")),
+        ),
+      ),
+    );
+
 it.live("serves each profile's program on its own route, and only Blender on the old route", () =>
   Effect.gen(function* () {
-    const host = yield* makeHostedProgramHost(threadId);
-    const connect = yield* streamServer(host.service);
-    yield* host.service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
-    yield* host.service.threadState(threadId).pipe(
+    const { connect, service, helperCommands } = yield* runningBlender();
+    // The thread's master too, which only a viewer asking for it reaches.
+    yield* service.openMaster({ threadId, relativePath: "scene.blend" });
+    yield* service.masterState(threadId).pipe(
       Stream.filter((state) => state.status === "running"),
       Stream.runHead,
     );
-    // Blender's own route and the route apps from before hosted programs use both show it.
-    for (const route of ["/api/hosted-program-stream/blender", "/api/hosted-blender-stream"]) {
-      const viewer = yield* connect([AuthOrchestrationReadScope], route);
-      expect((yield* viewer.next("control")).canOperate, route).toBe(false);
+    const operate = [AuthOrchestrationReadScope, AuthTerminalOperateScope] as const;
+    // Blender's own route shows its working Blender, and its master only when asked for.
+    for (const [query, file, code] of [
+      ["", "cube.blend", 30],
+      ["&role=master", "scene.blend", 31],
+    ] as const) {
+      const viewer = yield* connect(operate, "/api/hosted-program-stream/blender", query);
+      yield* takeControl(viewer);
+      yield* viewer.send({ type: "key", code, pressed: true });
+      yield* syncPoint(viewer);
+      yield* viewer.send({ type: "releaseControl" });
+      expect(
+        helperCommands(file).filter((command) => command.type === "key" && command.pressed),
+        file,
+      ).toEqual([{ type: "key", code, pressed: true }]);
     }
+    // So does the route apps from before hosted programs use: the working Blender.
+    const old = yield* connect(operate, "/api/hosted-blender-stream");
+    yield* takeControl(old);
+    yield* old.send({ type: "key", code: 32, pressed: true });
+    yield* syncPoint(old);
+    expect(
+      helperCommands("cube.blend").filter((command) => command.type === "key" && command.pressed),
+    ).toEqual([
+      { type: "key", code: 30, pressed: true },
+      { type: "key", code: 32, pressed: true },
+    ]);
     // Another profile's route shows only that program, which this thread doesn't run.
     const freecad = yield* connect(
       [AuthOrchestrationReadScope],
@@ -213,13 +317,11 @@ it.live("lets only a session that can operate terminals take control and send in
   }).pipe(Effect.scoped),
 );
 
-it.live("passes visibility on, and hands a viewer's messages on in the order they came", () =>
+it.live("passes visibility on, and handles a viewer's messages one at a time", () =>
   Effect.gen(function* () {
-    const { connect, helperCommands } = yield* runningBlender();
+    const { connect, helperCommands, watched } = yield* runningBlender({ watchInput: true });
     const viewer = yield* connect([AuthOrchestrationReadScope, AuthTerminalOperateScope]);
-    expect((yield* viewer.next("control")).controller).toBe("unclaimed");
-    yield* viewer.send({ type: "takeControl", takeOver: false });
-    expect((yield* viewer.next("control")).controller).toBe("you");
+    yield* takeControl(viewer);
     yield* viewer.send({ type: "visibility", visible: false });
     for (let code = 1; code <= 100; code++) {
       yield* viewer.send({ type: "key", code, pressed: true });
@@ -228,6 +330,8 @@ it.live("passes visibility on, and hands a viewer's messages on in the order the
     }
     yield* viewer.send({ type: "visibility", visible: true });
     yield* syncPoint(viewer);
+    // A flood of input waits on the socket: never two messages in the service at once.
+    expect(watched.mostAtOnce()).toBe(1);
     const commands = helperCommands().filter((command) =>
       ["key", "pause", "resume"].includes(command.type as string),
     );
@@ -246,55 +350,59 @@ it.live("passes visibility on, and hands a viewer's messages on in the order the
 
 it.live("answers a viewer's ping at once, so a client can tell a live link from a dead one", () =>
   Effect.gen(function* () {
-    const { connect, helperCommands } = yield* runningBlender();
+    const { connect, watched } = yield* runningBlender({ watchInput: true });
     // A watch-only session pings too: liveness needs no control.
     const viewer = yield* connect([AuthOrchestrationReadScope]);
-    yield* viewer.opened;
     yield* viewer.send({ type: "ping" });
     expect(yield* viewer.next("pong")).toEqual({ type: "pong" });
-    expect(helperCommands().filter((command) => command.type === "ping")).toEqual([]);
+    // Messages are handled in order, so once the key after it reaches the service, the ping
+    // has had its chance to.
+    yield* viewer.send({ type: "key", code: 30, pressed: true });
+    yield* watched.nextInput.pipe(Effect.repeat({ until: (input) => isKey(input) }));
+    expect(watched.handled().filter((input) => !isKey(input))).toEqual([]);
   }).pipe(Effect.scoped),
 );
+
+const isKey = (input: unknown) =>
+  typeof input === "object" && input !== null && "type" in input && input.type === "key";
 
 it.effect(
   "lets go of a viewer whose link died, so the same phone back on another network isn't locked out",
   () =>
     Effect.gen(function* () {
-      const { connect } = yield* runningBlender();
+      const { connect } = yield* runningBlender({ testClock: true });
       const phone = yield* connect([AuthOrchestrationReadScope, AuthTerminalOperateScope]);
-      expect((yield* phone.next("control")).controller).toBe("unclaimed");
-      yield* phone.send({ type: "takeControl", takeOver: false });
-      expect((yield* phone.next("control")).controller).toBe("you");
+      yield* takeControl(phone);
       yield* phone.send({ type: "ping" });
       yield* phone.next("pong");
       // A Wi-Fi to cellular handoff: the old socket goes silent, and nothing closes it.
       yield* TestClock.adjust("10 seconds");
-      expect(phone.socket.readyState).toBe(WebSocket.OPEN);
+      // The server still has it: a viewer arriving now sees it in control.
+      const watcher = yield* connect([AuthOrchestrationReadScope]);
+      expect((yield* watcher.next("control")).controller).toBe("another-viewer");
       yield* TestClock.adjust("5 seconds");
       yield* phone.closed;
       // Back on the new network, it takes control without taking it over from itself.
       const back = yield* connect([AuthOrchestrationReadScope, AuthTerminalOperateScope]);
-      yield* back.send({ type: "takeControl", takeOver: false });
-      expect((yield* back.next("control")).controller).toBe("unclaimed");
-      expect((yield* back.next("control")).controller).toBe("you");
+      yield* takeControl(back);
     }).pipe(Effect.scoped),
 );
 
 it.effect("keeps a viewer that never pinged, or that says it is off screen, however quiet", () =>
   Effect.gen(function* () {
-    const { connect } = yield* runningBlender();
-    // A client from before pings, quiet on an idle viewport.
-    const older = yield* connect([AuthOrchestrationReadScope]);
+    const { connect } = yield* runningBlender({ testClock: true });
+    // A client from before pings, quiet on an idle viewport, in control.
+    const older = yield* connect([AuthOrchestrationReadScope, AuthTerminalOperateScope]);
+    yield* takeControl(older);
     // A throttled background tab, which said it was hidden before going quiet.
     const hidden = yield* connect([AuthOrchestrationReadScope]);
-    yield* Effect.all([older.opened, hidden.opened]);
     yield* hidden.send({ type: "ping" });
     yield* hidden.send({ type: "visibility", visible: false });
     yield* hidden.next("pong");
     yield* TestClock.adjust("1 minute");
-    expect([older.socket.readyState, hidden.socket.readyState]).toEqual([
-      WebSocket.OPEN,
-      WebSocket.OPEN,
-    ]);
+    // The server still has both: the older one still holds control, and the tab still answers.
+    const watcher = yield* connect([AuthOrchestrationReadScope]);
+    expect((yield* watcher.next("control")).controller).toBe("another-viewer");
+    expect(yield* liveness(hidden)).toBe("answers");
   }).pipe(Effect.scoped),
 );
