@@ -142,7 +142,13 @@ interface ToolsOptions {
   readonly spentFirstId?: { first?: string };
 }
 
-let modeChanges = 0;
+/** Each host's mode changes, counted so each command's id is its own. */
+const modeChanges = new WeakMap<Host, number>();
+const nextModeChange = (host: Host) => {
+  const next = (modeChanges.get(host) ?? 0) + 1;
+  modeChanges.set(host, next);
+  return next;
+};
 const setModes = (
   host: Host,
   modes: { readonly runtimeMode?: RuntimeMode | undefined; readonly plan?: boolean | undefined },
@@ -151,7 +157,7 @@ const setModes = (
     if (modes.runtimeMode !== undefined) {
       yield* host.orchestrator.dispatch({
         type: "thread.runtime-mode.set",
-        commandId: CommandId.make(`command:tools:runtime:${++modeChanges}`),
+        commandId: CommandId.make(`command:tools:runtime:${nextModeChange(host)}`),
         threadId,
         runtimeMode: modes.runtimeMode,
       });
@@ -159,7 +165,7 @@ const setModes = (
     if (modes.plan !== undefined) {
       yield* host.orchestrator.dispatch({
         type: "thread.interaction-mode.set",
-        commandId: CommandId.make(`command:tools:plan:${++modeChanges}`),
+        commandId: CommandId.make(`command:tools:plan:${nextModeChange(host)}`),
         threadId,
         interactionMode: modes.plan ? "plan" : "default",
       });
@@ -301,7 +307,7 @@ const withTools = <A, E, R>(
   Effect.gen(function* () {
     const host = yield* makeHostedProgramHost(threadId, {
       allowAgents: options.allowAgents ?? everyProfile,
-      blenderLab: options.ready === true,
+      ...(options.ready === true ? { blenderMcp: { install: "blenderLab" as const } } : {}),
     });
     yield* setModes(host, {
       runtimeMode: options.runtimeMode ?? "full-access",
@@ -1050,8 +1056,7 @@ describe("blender_status", () => {
     { why: "a heavy-run queue it can't read", scopes: true, locked: true },
   ])("reports only its Blenders for $why", ({ scopes, locked }) =>
     Effect.gen(function* () {
-      const machine = yield* Machine.make();
-      machine.scopes = scopes;
+      const machine = yield* Machine.make(undefined, { scopes });
       const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-status-queue-"));
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
@@ -1581,7 +1586,7 @@ describe("program_copy_back", () => {
         }>();
         const host = yield* makeHostedProgramHost(threadId, {
           allowAgents: everyProfile,
-          blenderLab: true,
+          blenderMcp: { install: "blenderLab" },
         });
         yield* setModes(host, { runtimeMode: "full-access" });
         yield* setUp(host);

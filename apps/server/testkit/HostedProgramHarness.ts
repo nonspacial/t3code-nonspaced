@@ -40,9 +40,9 @@ import { makeHostedProgramServices } from "./HostedProgramServices.ts";
 import { makeMcpTestBaseLayer } from "./McpToolkitSupport.ts";
 
 /**
- * The display helper: Blender answers the control socket as T3's add-on does, else one FakeCAD
- * window; stdin goes to `$STANDIN_DIR/commands*.log`. There `fail` fails a start, `state.json` and
- * `next-state.json` set Blender's reports; SIGUSR1 crashes it, leaving an autosave.
+ * The display helper: Blender answers the control socket as T3's add-on does (refusing calls under
+ * `$STANDIN_REFUSAL`), else one FakeCAD window that hides its cursor during a middle drag. Stdin
+ * and markers live in `$STANDIN_DIR`: see `marker`. SIGUSR1 crashes Blender, leaving an autosave.
  */
 const STAND_IN_HELPER = String.raw`
 import json, os, signal, socket, struct, sys, threading, time
@@ -242,10 +242,8 @@ const python = NodeChildProcess.execFileSync("sh", ["-c", "command -v python3"],
 export interface HostedProgramHostOptions {
   /** Profiles whose "Allow agents" is on; Blender's by default. */
   readonly allowAgents?: ReadonlyArray<HostedProgramProfileId>;
-  /** Blender Lab's `blender-mcp` as setup finds it, by its path; none by default. */
-  readonly blenderMcp?: string;
-  /** Installs a Blender Lab 1.0.3 that answers setup's check, as `blenderMcp`. */
-  readonly blenderLab?: boolean;
+  /** Blender Lab's `blender-mcp` as setup finds it: its path, or a Blender Lab 1.0.3 installed here. */
+  readonly blenderMcp?: string | { readonly install: "blenderLab" };
   /** More of the server's own environment, which reaches every program it starts. */
   readonly env?: Readonly<Record<string, string>>;
 }
@@ -295,7 +293,8 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
     };
     NodeFS.mkdirSync(NodePath.join(dir, "run"), { mode: 0o700 });
     const allowAgents = options.allowAgents ?? ["blender"];
-    const blenderMcp = options.blenderLab === true ? installBlenderLab(dir) : options.blenderMcp;
+    const blenderMcp =
+      typeof options.blenderMcp === "object" ? installBlenderLab(dir) : options.blenderMcp;
     const base = makeMcpTestBaseLayer({
       baseDir: dir,
       prefix: "t3-hosted-host-state-",

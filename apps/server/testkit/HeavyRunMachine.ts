@@ -29,7 +29,7 @@ export interface MachineRun {
 export class Machine {
   available = 100 * GiB;
   /** False on a machine without systemd user scopes, where heavy runs aren't queued. */
-  scopes = true;
+  readonly scopes: boolean;
   holding: HeavyRunHost.RunMemory = { unreclaimable: 2 * GiB, current: 2 * GiB };
   readonly dead = new Set<number>();
   readonly runs = new Map<string, MachineRun>();
@@ -46,14 +46,22 @@ export class Machine {
   constructor(
     processes: FiberSet.FiberSet<unknown, unknown>,
     launched: ((run: MachineRun) => Effect.Effect<unknown>) | undefined,
+    scopes: boolean,
   ) {
     this.processes = processes;
     this.launched = launched;
+    this.scopes = scopes;
   }
 
   /** `launched` is told of each run as it launches, before it returns. */
-  static make = (launched?: (run: MachineRun) => Effect.Effect<unknown>) =>
-    Effect.map(FiberSet.make(), (processes) => new Machine(processes, launched));
+  static make = (
+    launched?: (run: MachineRun) => Effect.Effect<unknown>,
+    options?: { readonly scopes?: boolean },
+  ) =>
+    Effect.map(
+      FiberSet.make(),
+      (processes) => new Machine(processes, launched, options?.scopes ?? true),
+    );
 
   /** The run's command ends: what it printed and its exit code land in its files, then it exits. */
   end(run: MachineRun, code: number, output = "") {

@@ -6,7 +6,6 @@ import * as Path from "effect/Path";
 
 import * as BlendFileWatcher from "../src/blend/BlendFileWatcher.ts";
 import * as BlenderDetection from "../src/blend/BlenderDetection.ts";
-import type * as HeavyRunQueue from "../src/heavyRun/HeavyRunQueue.ts";
 import * as DesktopBlender from "../src/hostedProgram/DesktopBlender.ts";
 import * as GpuMemory from "../src/hostedProgram/gpuMemory.ts";
 import * as HiddenDisplayBinary from "../src/hostedProgram/HiddenDisplayBinary.ts";
@@ -36,7 +35,7 @@ const layerHostedBlenderSetupAt = (systemRoot: string) =>
   );
 
 /** One NVIDIA card as nvidia-smi reports it, in MiB. */
-export interface FixedGpu {
+interface FixedGpu {
   readonly totalMiB: number;
   readonly usedMiB: number;
 }
@@ -72,14 +71,7 @@ const layerFixedGpuMemory = (card: FixedGpu = { totalMiB: 24 * 1024, usedMiB: 0 
     }).pipe(Effect.orDie),
   );
 
-const layerProgramBudgets = (
-  gpu: FixedGpu | undefined,
-  heavyRunQueue: Layer.Layer<HeavyRunQueue.HeavyRunQueue> | undefined,
-) =>
-  ProgramBudgets.layer.pipe(
-    Layer.provide(layerFixedGpuMemory(gpu)),
-    Layer.provide(heavyRunQueue ?? Layer.empty),
-  );
+const layerProgramBudgets = ProgramBudgets.layer.pipe(Layer.provide(layerFixedGpuMemory()));
 
 const layerProgramTested = Layer.effect(
   HostedProgram.ProgramTested,
@@ -91,7 +83,7 @@ type DesktopBlenderLayer = Layer.Layer<DesktopBlender.DesktopBlender, never, Fil
 const layerHostedProgram = (
   desktopBlender: DesktopBlenderLayer,
   systemRoot: string,
-  budgets: ReturnType<typeof layerProgramBudgets>,
+  budgets: typeof layerProgramBudgets,
 ) =>
   HostedProgram.layer.pipe(
     Layer.provide(layerProgramTested),
@@ -125,17 +117,13 @@ export const makeHostedProgramServices = (options?: {
   readonly desktopBlender?: DesktopBlenderLayer;
   /** Where setup reads the host's `/etc`, `/dev` and `/proc`; the machine's own by default. */
   readonly systemRoot?: string;
-  /** The GPU budgets read, for a test of budgets; one empty 24 GB card by default. */
-  readonly gpu?: FixedGpu;
-  /** The queue opens wait in, with the machine's free memory; none by default, so none waits. */
-  readonly heavyRunQueue?: Layer.Layer<HeavyRunQueue.HeavyRunQueue>;
 }) =>
   ProgramMcpProxy.layer.pipe(
     Layer.provideMerge(
       layerHostedProgram(
         options?.desktopBlender ?? DesktopBlender.layer,
         options?.systemRoot ?? "/",
-        layerProgramBudgets(options?.gpu, options?.heavyRunQueue),
+        layerProgramBudgets,
       ),
     ),
     Layer.provideMerge(layerProfiles),
