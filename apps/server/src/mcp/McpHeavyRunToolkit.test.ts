@@ -7,13 +7,19 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  CommandId,
   EnvironmentId,
+  MessageId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   type ProviderInteractionMode,
+  RunId,
   type RuntimeMode,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -27,20 +33,25 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
-import { Machine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
+import { HeavyRunMachine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { makeRun, runEvent, turnItemUpdatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import { ServerConfig } from "../config.ts";
 import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import { jobKeyOf } from "../heavyRun/heavyRunState.ts";
 import { type FileOp, watchedFiles } from "../heavyRun/watchedFiles.testkit.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import type * as ThreadManagementTypes from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
-import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 
 const threadId = ThreadId.make("thread-heavy-run-test");
 const GiB = 1024 ** 3;
@@ -89,9 +100,7 @@ const homeStateDir = (root: string) =>
   ServerConfig.pipe(
     Effect.map((config) => config.stateDir),
     Effect.provide(
-      ServerConfig.layerTest(root, homeDir(root)).pipe(
-        Layer.provideMerge(McpToolkitSupport.makeMcpTestBaseLayer({ prefix: "t3-heavy-home-" })),
-      ),
+      ServerConfig.layerTest(root, homeDir(root)).pipe(Layer.provide(NodeServices.layer)),
     ),
   );
 const outputDir = (root: string) => NodePath.join(queueDir(root), "output");
@@ -150,25 +159,150 @@ const queueSettings = (root: string): HeavyRunQueue.HeavyRunSettings => ({
 });
 
 /** The machine's real queue, as one server process (`pid`) opens it. */
-const layerQueue = (root: string, machine: Machine, pid: number) =>
+const layerQueue = (root: string, machine: HeavyRunMachine, pid: number) =>
   HeavyRunQueue.layer(queueSettings(root)).pipe(
     Layer.provide(Layer.succeed(HeavyRunHost.HeavyRunHost, machine.host(pid))),
     Layer.provide(SecureRandom.layerWebCrypto),
   );
 /** The queue on its own, as a process that is no T3 server opens it. */
-const layerQueueAlone = (root: string, machine: Machine, pid: number) =>
+const layerQueueAlone = (root: string, machine: HeavyRunMachine, pid: number) =>
   layerQueue(root, machine, pid).pipe(Layer.provide(NodeServices.layer));
 
-/** The calling thread as the server reads it, changed by tests while a run goes on. */
-interface ThreadNow {
-  runtimeMode?: RuntimeMode;
-  interactionMode?: ProviderInteractionMode;
-  archived?: boolean;
-  /** The turn that made the call was stopped: its run has an interrupt request. */
-  stopped?: boolean;
-  /** Reads of the turn's stop record that fail before one succeeds. */
-  unreadableRecords?: number;
-}
+/**
+ * The home's threads: a real orchestrator over its own database, holding the calling thread in
+ * Full access in a project on `root`, its turn (`turn`) running on a scripted provider, after an
+ * earlier turn the user stopped. A test changes the thread as a person does.
+ */
+const homeThreads = (root: string) =>
+  Effect.gen(function* () {
+    const provider = McpToolkitSupport.makeScriptedProviderAdapter({
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      model: "gpt-5",
+      cwd: root,
+      capabilities: CodexProviderCapabilities,
+      turns: [],
+    });
+    // Its own services, never shared with a server layer it is built inside.
+    const context = yield* Layer.buildWithMemoMap(
+      McpToolkitSupport.makeMcpTestBaseLayer({
+        prefix: "t3-heavy-home-",
+        adapterRegistry: ProviderAdapterRegistry.layerSingle(provider),
+      }),
+      yield* Layer.makeMemoMap,
+      yield* Effect.scope,
+    );
+    const orchestrator = Context.get(context, Orchestrator.OrchestratorV2);
+    const eventSink = Context.get(context, EventSink.EventSinkV2);
+    const threads = Context.get(context, ThreadManagement.ThreadManagementService);
+    let commands = 0;
+    const commandId = () => CommandId.make(`home:command:${(commands += 1)}`);
+    const projectId = ProjectId.make("project-heavy-run");
+    yield* Context.get(context, ProjectService.ProjectService).create({
+      commandId: commandId(),
+      projectId,
+      title: "Heavy runs",
+      workspaceRoot: root,
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: commandId(),
+      threadId,
+      projectId,
+      title: "Heavy runs",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: root,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    // The earlier turn, which the user stopped: a read that ignores which turn asked sees a stop.
+    const at = DateTime.makeUnsafe(now);
+    const earlier = RunId.make("run:heavy-run-earlier");
+    yield* eventSink.write({
+      events: [
+        runEvent(
+          "home:earlier",
+          "run.created",
+          makeRun(threadId, earlier, at, { status: "interrupted" }),
+        ),
+        turnItemUpdatedEvent("home:earlier:stop", {
+          id: TurnItemId.make("home:earlier:stop"),
+          threadId,
+          runId: earlier,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: "Interrupt",
+          startedAt: at,
+          completedAt: at,
+          updatedAt: at,
+          type: "run_interrupt_request",
+          message: "Stopped",
+        }),
+      ],
+    });
+    // The turn that calls the tool, started as a user's message starts one.
+    const running = yield* eventSink.latestSequence().pipe(
+      Effect.flatMap((afterSequence) =>
+        eventSink.stream({ afterSequence }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "provider-turn.updated" && event.payload.status === "running",
+          ),
+          Stream.runHead,
+          Effect.forkScoped,
+        ),
+      ),
+    );
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: commandId(),
+      threadId,
+      messageId: MessageId.make("message:heavy-run-turn"),
+      text: "Render the rigs",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* Context.get(context, EffectWorker.OrchestrationEffectWorkerV2).drain();
+    yield* Fiber.join(running);
+    const turn = (yield* threads.getThreadShell(threadId))?.activeRunId ?? undefined;
+    if (turn === undefined) return yield* Effect.die("the home's turn never ran");
+    return {
+      threads,
+      turn,
+      interactionMode: (interactionMode: ProviderInteractionMode) =>
+        orchestrator.dispatch({
+          type: "thread.interaction-mode.set",
+          commandId: commandId(),
+          threadId,
+          interactionMode,
+        }),
+      runtimeMode: (runtimeMode: RuntimeMode) =>
+        orchestrator.dispatch({
+          type: "thread.runtime-mode.set",
+          commandId: commandId(),
+          threadId,
+          runtimeMode,
+        }),
+      archive: Effect.suspend(() =>
+        orchestrator.dispatch({ type: "thread.archive", commandId: commandId(), threadId }),
+      ),
+      /** The user presses Stop on the turn. */
+      stop: Effect.suspend(() =>
+        orchestrator.dispatch({ type: "thread.stop", commandId: commandId(), threadId }),
+      ),
+    };
+  });
+type Home = Effect.Success<ReturnType<typeof homeThreads>>;
 
 type SendFailure = Effect.Error<
   ReturnType<ThreadManagement.ThreadManagementService["Service"]["sendToThread"]>
@@ -232,15 +366,18 @@ const startupFrom = (
 
 interface ServerInput {
   readonly root: string;
-  readonly machine: Machine;
+  readonly machine: HeavyRunMachine;
   /** This server's process; the machine's other processes are alive unless a test kills them. */
   readonly pid?: number;
   /** Every send to a thread, the failed ones included. */
   readonly sends: Array<Sent>;
-  readonly thread?: ThreadNow;
+  /** The home's threads; the server opens a home of its own otherwise. */
+  readonly home?: Home;
+  /** Reads of the turn's stop record that fail before one succeeds; a test may set it later. */
+  readonly unreadable?: { left: number };
   /** Sends that fail before one lands. */
   readonly failingSends?: number;
-  /** How a send is answered in place of landing; `undefined` lands it. */
+  /** Runs before a send lands; a failure fails the send in its place. `undefined` lands it. */
   readonly answer?: (send: Sent) => Effect.Effect<void, SendFailure> | undefined;
   /** Told what the server does, as it does it. */
   readonly watch?: Watch;
@@ -280,69 +417,59 @@ const serverQueue = (input: ServerInput) => {
 };
 
 /**
- * One T3 server of the test's home: the real heavy-run tool over `queue`, with the thread it
- * reads and the sends it makes as `thread` and `answer` say, over the real thread service.
+ * The home's real thread service, which `input` only watches and fails: a test's failed reads
+ * of the turn's stop record, and its failed sends.
+ */
+const observedThreads = (input: ServerInput, home: Home) =>
+  Layer.succeed(
+    ThreadManagement.ThreadManagementService,
+    ThreadManagement.ThreadManagementService.of({
+      ...home.threads,
+      getThreadRecords: (id, records, options) =>
+        Effect.suspend(() => {
+          const unreadable = input.unreadable;
+          if (unreadable === undefined || unreadable.left === 0) {
+            return home.threads.getThreadRecords(id, records, options);
+          }
+          unreadable.left -= 1;
+          return (
+            input.watch === undefined
+              ? Effect.void
+              : Queue.offer(input.watch, { kind: "unreadable" })
+          ).pipe(
+            Effect.andThen(
+              Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId: id })),
+            ),
+          );
+        }),
+      sendToThread: (send) =>
+        Effect.suspend(() => {
+          input.sends.push(send);
+          if (input.watch !== undefined) Queue.offerUnsafe(input.watch, { kind: "sent", send });
+          const before =
+            input.answer?.(send) ??
+            (input.sends.length <= (input.failingSends ?? 0)
+              ? Effect.fail(
+                  new ThreadManagement.ThreadManagementThreadNotFoundError({
+                    projectId: send.projectId,
+                    threadId: send.threadId,
+                  }),
+                )
+              : Effect.void);
+          return before.pipe(Effect.andThen(home.threads.sendToThread(send)));
+        }),
+    }),
+  );
+
+/**
+ * One T3 server of the test's home: the real heavy-run tool over `queue`, over the home's real
+ * threads, whose sends and stop-record reads `input` watches and fails.
  */
 const serverWith = <A, E, R>(input: ServerInput, queue: Layer.Layer<A, E, R>) => {
-  const threads = Layer.effect(
-    ThreadManagement.ThreadManagementService,
-    Effect.map(ThreadManagement.ThreadManagementService, (real) =>
-      ThreadManagement.ThreadManagementService.of({
-        ...real,
-        getThreadShell: (id) =>
-          Effect.sync(() => {
-            const thread = input.thread ?? {};
-            return {
-              ...McpToolAccessTestkit.liveThreadShell(id, {
-                ...(thread.runtimeMode === undefined ? {} : { runtimeMode: thread.runtimeMode }),
-                ...(thread.interactionMode === undefined
-                  ? {}
-                  : { interactionMode: thread.interactionMode }),
-              }),
-              worktreePath: input.root,
-              archivedAt: thread.archived === true ? DateTime.makeUnsafe(now) : null,
-            };
-          }),
-        // Only stop requests are asked for, of the caller's turn.
-        getThreadRecords: (id) =>
-          Effect.suspend(() => {
-            const thread = input.thread;
-            if (thread !== undefined && (thread.unreadableRecords ?? 0) > 0) {
-              thread.unreadableRecords! -= 1;
-              return (
-                input.watch === undefined
-                  ? Effect.void
-                  : Queue.offer(input.watch, { kind: "unreadable" })
-              ).pipe(
-                Effect.andThen(
-                  Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId: id })),
-                ),
-              );
-            }
-            return Effect.succeed({
-              turnItems: thread?.stopped === true ? [{ type: "run_interrupt_request" }] : [],
-            } as never);
-          }),
-        sendToThread: (send) =>
-          Effect.suspend(() => {
-            input.sends.push(send);
-            if (input.watch !== undefined) Queue.offerUnsafe(input.watch, { kind: "sent", send });
-            const failed =
-              input.answer?.(send) ??
-              (input.sends.length <= (input.failingSends ?? 0)
-                ? Effect.fail(
-                    new ThreadManagement.ThreadManagementThreadNotFoundError({
-                      projectId: ProjectId.make("project:mcp-test"),
-                      threadId: send.threadId,
-                    }),
-                  )
-                : Effect.void);
-            // The test reads only what was sent, not what a landed send returns.
-            return failed.pipe(Effect.as({} as ThreadManagementTypes.ThreadManagementSendResult));
-          }),
-      }),
-    ),
-  );
+  const threads =
+    input.home === undefined
+      ? Layer.unwrap(Effect.map(homeThreads(input.root), (home) => observedThreads(input, home)))
+      : observedThreads(input, input.home);
   const watch = input.watch;
   return McpHttpServer.layerHeavyRunToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -382,7 +509,7 @@ const structured = (result: { readonly structuredContent?: unknown }) =>
  * nothing of T3's running, any run starts. Ended by the test to free the memory.
  */
 const holdMemory = (
-  machine: Machine,
+  machine: HeavyRunMachine,
   watch: Watch,
   options: { readonly usedBytes: number; readonly budgetBytes: number; readonly free: number },
 ): Effect.Effect<MachineRun, never, HeavyRunQueue.HeavyRunQueue | Scope.Scope> =>
@@ -409,7 +536,9 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       const sends: Array<Sent> = [];
       yield* Effect.gen(function* () {
         const pending = yield* call({
@@ -464,7 +593,9 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       machine.onLaunch = (run) => machine.end(run, 0);
       yield* call({ command }).pipe(
         Effect.scoped,
@@ -483,7 +614,9 @@ describe("heavy_run", () => {
         const root = yield* workspace;
         const sends: Array<Sent> = [];
         const watch = yield* watching;
-        const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+        const machine = yield* HeavyRunMachine.make((run) =>
+          Queue.offer(watch, { kind: "launched", run }),
+        );
         yield* Effect.gen(function* () {
           const other = yield* holdMemory(machine, watch, {
             usedBytes: 58 * GiB,
@@ -540,7 +673,9 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make docs" }).pipe(Effect.forkChild);
         const run = yield* untilLaunched(watch);
@@ -559,7 +694,9 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       machine.memoryGate = yield* Deferred.make<void>();
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
@@ -570,36 +707,40 @@ describe("heavy_run", () => {
     }),
   );
 
-  // The call hands off once its budget passes; the run ends on either side of that, or with it
-  // a few scheduler turns apart.
+  // The call hands off once its 30 s budget passes: a run that ends before is answered by the
+  // call, one that ends after is told to the thread, and one that ends with it by one of them.
   it.effect.each([
-    { endsAfter: "29 seconds", turns: 0 },
-    ...[0, 1, 4, 12].map((turns) => ({ endsAfter: "30 seconds" as const, turns })),
-    { endsAfter: "31 seconds", turns: 0 },
+    { when: "before", told: 0 },
+    { when: "as", told: undefined },
+    { when: "after", told: 1 },
   ] as const)(
-    "reports a run that ends as the call hands it off exactly once ($endsAfter, $turns turns)",
-    ({ endsAfter, turns }) =>
+    "reports a run that ends $when the call hands it off exactly once",
+    ({ when, told }) =>
       Effect.gen(function* () {
         const root = yield* workspace;
         const sends: Array<Sent> = [];
         const watch = yield* watching;
-        const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
-        machine.onLaunch = (run) =>
-          Effect.gen(function* () {
-            yield* Effect.sleep(endsAfter);
-            for (let turn = 0; turn < turns; turn++) yield* Effect.yieldNow;
-            yield* machine.end(run, 0);
-          });
+        const machine = yield* HeavyRunMachine.make((run) =>
+          Queue.offer(watch, { kind: "launched", run }),
+        );
+        // Ending with the budget, on the same move of the clock.
+        if (when === "as") {
+          machine.onLaunch = (run) =>
+            Effect.sleep("30 seconds").pipe(Effect.andThen(machine.end(run, 0)));
+        }
         yield* Effect.gen(function* () {
           const pending = yield* call({ command: "make render" }).pipe(Effect.forkChild);
           const run = yield* untilLaunched(watch);
-          yield* TestClock.adjust("31 seconds");
+          yield* TestClock.adjust(when === "before" ? "29 seconds" : "30 seconds");
+          if (when === "before") yield* machine.end(run, 0);
           const answered = structured(yield* Fiber.join(pending));
-          expect(["finished", "running"]).toContain(answered.status);
+          if (when === "after") yield* machine.end(run, 0);
+          if (when !== "as")
+            expect(answered.status).toBe(when === "before" ? "finished" : "running");
           // Handed off, it is told to the thread, once its files are gone; answered, never.
           if (answered.status !== "finished") yield* untilSent(watch);
           yield* untilForgotten(watch, run.id);
-          expect(sends).toHaveLength(answered.status === "finished" ? 0 : 1);
+          expect(sends).toHaveLength(told ?? (answered.status === "finished" ? 0 : 1));
         }).pipe(Effect.scoped, Effect.provide(serverLayer({ root, machine, sends, watch })));
       }),
   );
@@ -609,7 +750,9 @@ describe("heavy_run", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       yield* Effect.gen(function* () {
         yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -650,7 +793,7 @@ describe("heavy_run", () => {
         const sends: Array<Sent> = [];
         const watch = yield* watching;
         // No systemd scopes: nothing is queued, and only the server that started a run sees it.
-        const machine = yield* Machine.make(
+        const machine = yield* HeavyRunMachine.make(
           (run) => Queue.offer(watch, { kind: "launched", run }),
           { scopes: false },
         );
@@ -694,9 +837,11 @@ describe("heavy_run", () => {
   it.effect("lets a thread in Plan mode, or below Full access, cancel its own run", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
-      const thread: ThreadNow = {};
+      const home = yield* homeThreads(root);
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       yield* Effect.gen(function* () {
         yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -707,8 +852,8 @@ describe("heavy_run", () => {
         const id = yield* untilJournal(watch);
         yield* TestClock.adjust("31 seconds");
         yield* Fiber.join(pending);
-        thread.interactionMode = "plan";
-        thread.runtimeMode = "approval-required";
+        yield* home.interactionMode("plan");
+        yield* home.runtimeMode("approval-required");
         const cancelled = yield* call({ cancel: id });
         expect(cancelled.isError).toBe(false);
         expect(structured(cancelled)).toMatchObject({ id, status: "waiting" });
@@ -717,7 +862,7 @@ describe("heavy_run", () => {
         expect((yield* call({ command: "make check" })).isError).toBe(true);
       }).pipe(
         Effect.scoped,
-        Effect.provide(serverLayer({ root, machine, sends: [], thread, watch })),
+        Effect.provide(serverLayer({ root, machine, sends: [], home, watch })),
       );
     }).pipe(Effect.scoped),
   );
@@ -726,7 +871,9 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       const ended = yield* Deferred.make<void>();
       // It ends just after the cancel's look found it running.
       const after: { run?: MachineRun; looked?: boolean } = {};
@@ -763,7 +910,9 @@ describe("heavy_run", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       yield* Effect.gen(function* () {
         yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -795,7 +944,9 @@ describe("heavy_run", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       yield* Effect.gen(function* () {
         const other = yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -838,9 +989,11 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
-      const thread: ThreadNow = {};
+      const home = yield* homeThreads(root);
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       yield* Effect.gen(function* () {
         const other = yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -851,7 +1004,7 @@ describe("heavy_run", () => {
         const id = yield* untilJournal(watch);
         yield* TestClock.adjust("31 seconds");
         yield* Fiber.join(pending);
-        thread.interactionMode = "plan";
+        yield* home.interactionMode("plan");
         yield* machine.end(other, 0);
         yield* TestClock.adjust("2 seconds");
         yield* untilSent(watch);
@@ -859,7 +1012,7 @@ describe("heavy_run", () => {
           `heavy_run ${id} (make check) was cancelled before it started, after waiting 32.0 s: heavy_run runs a command, and Plan mode is read-only. Ask the user to leave Plan mode first.`,
         ]);
         expect([...machine.runs.keys()]).toEqual(["heavy/other1"]);
-      }).pipe(Effect.scoped, Effect.provide(serverLayer({ root, machine, sends, thread, watch })));
+      }).pipe(Effect.scoped, Effect.provide(serverLayer({ root, machine, sends, home, watch })));
     }).pipe(Effect.scoped),
   );
 
@@ -869,9 +1022,11 @@ describe("heavy_run", () => {
       Effect.gen(function* () {
         const root = yield* workspace;
         const sends: Array<Sent> = [];
-        const thread: ThreadNow = {};
+        const home = yield* homeThreads(root);
         const watch = yield* watching;
-        const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+        const machine = yield* HeavyRunMachine.make((run) =>
+          Queue.offer(watch, { kind: "launched", run }),
+        );
         yield* Effect.gen(function* () {
           // The first run starts and holds the memory the second needs.
           machine.holding = { unreclaimable: 50 * GiB, current: 50 * GiB };
@@ -885,7 +1040,7 @@ describe("heavy_run", () => {
           expect(structured(yield* Fiber.join(second)).status).toBe("waiting");
           // The watcher looks, reading only the thread, before the clock's move returns.
           yield* TestClock.adjust("30 seconds");
-          thread.stopped = true;
+          yield* home.stop;
           yield* TestClock.adjust("30 seconds");
           yield* untilForgotten(watch, waiting);
           expect(sends).toEqual([]);
@@ -896,11 +1051,8 @@ describe("heavy_run", () => {
           expect(sends.map((send) => send.text.split(":")[0])).toEqual([
             `heavy_run ${running.id} (make render) finished with exit code 0`,
           ]);
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(serverLayer({ root, machine, sends, thread, watch })),
-        );
-      }),
+        }).pipe(Effect.scoped, Effect.provide(serverLayer({ root, machine, sends, home, watch })));
+      }).pipe(Effect.scoped),
   );
 
   it.effect.each([
@@ -927,9 +1079,12 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
-      const thread: ThreadNow = {};
+      const home = yield* homeThreads(root);
+      const failedReads = { left: 0 };
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       yield* Effect.gen(function* () {
         const other = yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -942,8 +1097,8 @@ describe("heavy_run", () => {
         yield* TestClock.adjust("31 seconds");
         yield* Fiber.join(pending);
         // Stopped, or over, before the watcher's next look: admission still sees it.
-        thread.stopped = stopped;
-        thread.unreadableRecords = unreadable;
+        if (stopped) yield* home.stop;
+        failedReads.left = unreadable;
         yield* machine.end(other, 0);
         yield* TestClock.adjust("2 seconds");
         // Each failed read is tried again a moment later, within the admission deadline.
@@ -956,7 +1111,10 @@ describe("heavy_run", () => {
           told.map((ending) => `heavy_run ${id} (make check) ${ending}`),
         );
         expect(machine.runs.size - 1).toBe(stopped || unreadable > 4 ? 0 : 1);
-      }).pipe(Effect.scoped, Effect.provide(serverLayer({ root, machine, sends, thread, watch })));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(serverLayer({ root, machine, sends, home, unreadable: failedReads, watch })),
+      );
     }).pipe(Effect.scoped),
   );
 
@@ -964,29 +1122,31 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
-      const thread: ThreadNow = {};
+      const home = yield* homeThreads(root);
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make render" }).pipe(Effect.forkChild);
         const run = yield* untilLaunched(watch);
         yield* TestClock.adjust("31 seconds");
         expect(structured(yield* Fiber.join(pending)).status).toBe("running");
         expect(yield* Deferred.isDone(run.exit)).toBe(false);
-        thread.archived = true;
+        yield* home.archive;
         yield* TestClock.adjust("30 seconds");
         expect(yield* Deferred.await(run.exit)).toBe(143);
         // An archived thread takes no messages: its files go untold.
         yield* untilForgotten(watch, run.id);
         expect(sends).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(serverLayer({ root, machine, sends, thread, watch })));
-    }),
+      }).pipe(Effect.scoped, Effect.provide(serverLayer({ root, machine, sends, home, watch })));
+    }).pipe(Effect.scoped),
   );
 
   it.effect("says on one plain line that it has no queue, and runs nothing unqueued", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
-      const machine = yield* Machine.make();
+      const machine = yield* HeavyRunMachine.make();
       const refused = yield* call({ command: "make check" }).pipe(
         Effect.scoped,
         Effect.provide(serverWithoutQueue({ root, machine, sends: [] })),
@@ -1000,32 +1160,36 @@ describe("heavy_run", () => {
   );
 
   it.effect.each([
-    { name: "Plan mode", thread: { interactionMode: "plan" }, refusal: "Plan mode is read-only" },
+    {
+      name: "Plan mode",
+      change: (home: Home) => home.interactionMode("plan"),
+      refusal: "Plan mode is read-only",
+    },
     {
       name: "a thread below Full access",
-      thread: { runtimeMode: "approval-required" },
+      change: (home: Home) => home.runtimeMode("approval-required"),
       refusal: "needs Full access",
     },
-    { name: "an archived thread", thread: { archived: true }, refusal: undefined },
+    { name: "an archived thread", change: (home: Home) => home.archive, refusal: undefined },
     {
       name: "a cwd outside the workspace",
-      thread: {},
       args: { cwd: ".." },
       refusal: "inside the thread's workspace",
     },
     {
       name: "both a command and a cancel",
-      thread: {},
       args: { cancel: "run1" },
       refusal: "not both",
     },
-  ] as const)("refuses $name and runs nothing", ({ thread, args, refusal }) =>
+  ] as const)("refuses $name and runs nothing", ({ change, args, refusal }) =>
     Effect.gen(function* () {
       const root = yield* workspace;
-      const machine = yield* Machine.make();
+      const home = yield* homeThreads(root);
+      if (change !== undefined) yield* change(home);
+      const machine = yield* HeavyRunMachine.make();
       const refused = yield* call({ command: "make check", ...args }).pipe(
         Effect.scoped,
-        Effect.provide(serverLayer({ root, machine, sends: [], thread: { ...thread } })),
+        Effect.provide(serverLayer({ root, machine, sends: [], home })),
       );
       expect(refused.isError).toBe(true);
       if (refusal !== undefined) expect(JSON.stringify(refused.content)).toContain(refusal);
@@ -1040,7 +1204,7 @@ describe("heavy_run", () => {
  */
 const leftRunning = (input: {
   readonly root: string;
-  readonly machine: Machine;
+  readonly machine: HeavyRunMachine;
   readonly watch: Watch;
   readonly pid: number;
   readonly command: string;
@@ -1108,7 +1272,9 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const home = yield* homeStateDir(root);
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       // Still running when its server stopped: the queue adopts it.
       const adopted = yield* leftRunning({ root, machine, watch, pid: 8, command: "make rig" });
       // Ended while no server was up: only its files are left.
@@ -1173,7 +1339,9 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const home = yield* homeStateDir(root);
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       // Another server of the home still follows this one; this one's server died.
       const live = yield* leftRunning({
         root,
@@ -1203,7 +1371,9 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       const orphan = yield* leftRunning({ root, machine, watch, pid: 8, command: "make orphan" });
       const adopted: Record<number, Array<Adopted>> = { 1: [], 2: [] };
       const reached = yield* Deferred.make<void>();
@@ -1235,7 +1405,9 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       machine.onLaunch = (run) => machine.end(run, 7);
       const reached = yield* Deferred.make<void>();
       const resume = yield* Deferred.make<void>();
@@ -1271,7 +1443,9 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       const sending = yield* Deferred.make<void>();
       const land = yield* Deferred.make<void>();
       // Its report waits to land, its queue row already gone.
@@ -1308,7 +1482,9 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       const first = yield* Layer.build(serverLayer({ root, machine, pid: 1, sends, watch }));
       const pending = yield* call({ command: "make render" }).pipe(
         Effect.provide(first),
@@ -1345,7 +1521,7 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const home = yield* homeStateDir(root);
-      const machine = yield* Machine.make();
+      const machine = yield* HeavyRunMachine.make();
       writeJournal(root, { id: "orphan", home });
       NodeFS.writeFileSync(filesOf(root, "orphan").output, "rig done\n");
       NodeFS.writeFileSync(filesOf(root, "orphan").exit, "0\n");
@@ -1396,7 +1572,7 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const home = yield* homeStateDir(root);
-      const machine = yield* Machine.make();
+      const machine = yield* HeavyRunMachine.make();
       writeJournal(root, { id: "orphan", home });
       NodeFS.writeFileSync(filesOf(root, "orphan").exit, "0\n");
       const queue = yield* Layer.build(layerQueueAlone(root, machine, 1));
@@ -1420,7 +1596,9 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       // Another server of the home started it, and is alive when this one starts.
       const theirs = yield* leftRunning({
         root,
@@ -1453,7 +1631,9 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       // The first server sees the run hold 12 GB, then stops while it runs.
       machine.holding = { unreclaimable: 12 * GiB, current: 12 * GiB };
       const run = yield* leftRunning({
@@ -1482,7 +1662,9 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       // Its server died before it saw the run hold anything.
       machine.holding = {};
       const run = yield* leftRunning({ root, machine, watch, pid: 8, command: "make orphan" });
@@ -1510,18 +1692,20 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const home = yield* homeStateDir(root);
-      const machine = yield* Machine.make();
+      const machine = yield* HeavyRunMachine.make();
+      const threads = yield* homeThreads(root);
       // One ran, ended and was kept to tell; one waited when T3 stopped, and left nothing.
       // A run that started reports as it would have without the restart.
       writeJournal(root, {
         id: "told",
         home,
-        turn: "run-1",
+        turn: threads.turn,
         report: "heavy_run told (job told) finished with exit code 0.",
         startedAt: 2_000,
         ran: true,
       });
-      writeJournal(root, { id: "waited", home, turn: "run-1", askedAt: 1_000 });
+      writeJournal(root, { id: "waited", home, turn: threads.turn, askedAt: 1_000 });
+      if (stopped) yield* threads.stop;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
       yield* Effect.gen(function* () {
@@ -1537,7 +1721,7 @@ describe("heavy runs after a restart", () => {
         }
       }).pipe(
         Effect.scoped,
-        Effect.provide(serverLayer({ root, machine, sends, watch, thread: { stopped } })),
+        Effect.provide(serverLayer({ root, machine, sends, watch, home: threads })),
       );
       expect(sends.map((send) => String(send.commandId)).toSorted()).toEqual(
         stopped ? ["heavy-run:told"] : ["heavy-run:told", "heavy-run:waited"],
@@ -1553,23 +1737,22 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const home = yield* homeStateDir(root);
-      const machine = yield* Machine.make();
+      const machine = yield* HeavyRunMachine.make();
+      const threads = yield* homeThreads(root);
       writeJournal(root, {
         id: "dropped",
         home,
-        turn: "run-1",
+        turn: threads.turn,
         report: "heavy_run dropped (job dropped) was cancelled before it started.",
         ran: false,
       });
-      const thread: ThreadNow = { unreadableRecords: unreadable };
       const sends: Array<Sent> = [];
       const watch = yield* watching;
       // The first try fails without saying whether it landed, as the user presses Stop.
       const answer = (send: Sent) =>
         unreadable === 0 && sends.length === 1
-          ? Effect.sync(() => {
-              thread.stopped = true;
-            }).pipe(
+          ? threads.stop.pipe(
+              Effect.orDie,
               Effect.andThen(
                 Effect.fail(
                   new Orchestrator.OrchestratorDispatchError({
@@ -1587,7 +1770,17 @@ describe("heavy runs after a restart", () => {
         yield* untilForgotten(watch, "dropped");
       }).pipe(
         Effect.scoped,
-        Effect.provide(serverLayer({ root, machine, sends, answer, thread, watch })),
+        Effect.provide(
+          serverLayer({
+            root,
+            machine,
+            sends,
+            answer,
+            home: threads,
+            unreadable: { left: unreadable },
+            watch,
+          }),
+        ),
       );
       // Stopped: only the try before the stop. Unreadable: the one try after the failed read.
       expect(sends).toHaveLength(1);
@@ -1602,7 +1795,9 @@ describe("heavy runs after a restart", () => {
         const root = yield* workspace;
         const home = yield* homeStateDir(root);
         const watch = yield* watching;
-        const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+        const machine = yield* HeavyRunMachine.make((run) =>
+          Queue.offer(watch, { kind: "launched", run }),
+        );
         const eightDaysAgo = (now - 8 * 24 * 60 * 60_000) / 1000;
         const journal = (id: string, of: string, options: { ended?: boolean; old?: boolean }) => {
           writeJournal(root, {
@@ -1669,7 +1864,9 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const machine = yield* HeavyRunMachine.make((run) =>
+        Queue.offer(watch, { kind: "launched", run }),
+      );
       // As at a start before the orchestrator had recovered: the dispatch fails, and then, if
       // T3 kept the id as rejected, says so.
       const answer = (send: Sent) =>
@@ -1724,7 +1921,7 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const home = yield* homeStateDir(root);
-      const machine = yield* Machine.make();
+      const machine = yield* HeavyRunMachine.make();
       writeJournal(root, { id: "stuck", home, report: "done", attempt: 1 });
       // The journal can't be rewritten: a folder stands where its new copy would go.
       NodeFS.mkdirSync(`${filesOf(root, "stuck").journal}.part`);
@@ -1762,7 +1959,7 @@ describe("heavy runs after a restart", () => {
       Effect.gen(function* () {
         const root = yield* workspace;
         const home = yield* homeStateDir(root);
-        const machine = yield* Machine.make();
+        const machine = yield* HeavyRunMachine.make();
         // A server reported once under `:1`, was rejected again, and stopped.
         writeJournal(root, {
           id: "kept",

@@ -23,11 +23,24 @@ import * as WorkspacePaths from "../src/workspace/WorkspacePaths.ts";
 
 const layerBlenderDetection = BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer));
 
-/** Hosted Blender's real setup, reading `/etc`, `/dev` and `/proc` under `systemRoot`. */
-const layerHostedBlenderSetupAt = (systemRoot: string) =>
+/**
+ * Hosted Blender's real setup, reading `/etc`, `/dev` and `/proc` under `systemRoot`, or under an
+ * empty folder of its own, so it never reads this machine's.
+ */
+const layerHostedBlenderSetupAt = (systemRoot: string | undefined) =>
   Layer.effect(
     HostedBlenderSetup.HostedBlenderSetup,
-    HostedBlenderSetup.makeWith({ systemRoot }),
+    Effect.gen(function* () {
+      const root =
+        systemRoot ??
+        (yield* FileSystem.FileSystem.pipe(
+          Effect.flatMap((fileSystem) =>
+            fileSystem.makeTempDirectoryScoped({ prefix: "t3-system-root-" }),
+          ),
+          Effect.orDie,
+        ));
+      return yield* HostedBlenderSetup.makeWith({ systemRoot: root });
+    }),
   ).pipe(
     Layer.provide(HiddenDisplayBinary.layer),
     Layer.provide(layerBlenderDetection),
@@ -80,9 +93,30 @@ const layerProgramTested = Layer.effect(
 
 type DesktopBlenderLayer = Layer.Layer<DesktopBlender.DesktopBlender, never, FileSystem.FileSystem>;
 
+/** No desktop Blender runs on this host: its add-on's port is one nothing listens on. */
+const layerNoDesktopBlender: DesktopBlenderLayer = Layer.effect(
+  DesktopBlender.DesktopBlender,
+  Effect.gen(function* () {
+    const net = yield* NetService.NetService;
+    const fileSystem = yield* FileSystem.FileSystem;
+    return DesktopBlender.make({
+      port: yield* net.reserveLoopbackPort().pipe(Effect.orDie),
+      desktopBlenderRunning: Effect.succeed(false),
+      processAlive: () => Effect.succeed(false),
+      saveToken: fileSystem.makeTempDirectoryScoped({ prefix: "t3-move-" }).pipe(
+        Effect.map((folder) => ({
+          path: `${folder}/saved`,
+          written: fileSystem.exists(`${folder}/saved`).pipe(Effect.orElseSucceed(() => false)),
+        })),
+        Effect.orDie,
+      ),
+    });
+  }),
+).pipe(Layer.provide(NetService.layer));
+
 const layerHostedProgram = (
   desktopBlender: DesktopBlenderLayer,
-  systemRoot: string,
+  systemRoot: string | undefined,
   budgets: typeof layerProgramBudgets,
 ) =>
   HostedProgram.layer.pipe(
@@ -113,16 +147,16 @@ const layerProfiles = HostedProgramProfiles.layerFeedingAgentProfiles.pipe(
  * config, threads, projects, MCP sessions and the platform.
  */
 export const makeHostedProgramServices = (options?: {
-  /** The desktop Blender a master's open asks first; the machine's, which tests may not reach. */
+  /** The desktop Blender a master's open asks first; none runs by default. */
   readonly desktopBlender?: DesktopBlenderLayer;
-  /** Where setup reads the host's `/etc`, `/dev` and `/proc`; the machine's own by default. */
+  /** Where setup reads the host's `/etc`, `/dev` and `/proc`; an empty folder by default. */
   readonly systemRoot?: string;
 }) =>
   ProgramMcpProxy.layer.pipe(
     Layer.provideMerge(
       layerHostedProgram(
-        options?.desktopBlender ?? DesktopBlender.layer,
-        options?.systemRoot ?? "/",
+        options?.desktopBlender ?? layerNoDesktopBlender,
+        options?.systemRoot,
         layerProgramBudgets,
       ),
     ),

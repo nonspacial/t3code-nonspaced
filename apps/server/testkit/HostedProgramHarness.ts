@@ -13,17 +13,14 @@ import {
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as NetService from "@t3tools/shared/Net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import { ChildProcessSpawner } from "effect/process";
 
-import * as DesktopBlender from "../src/hostedProgram/DesktopBlender.ts";
 import * as HostedBlenderAgents from "../src/hostedProgram/HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "../src/hostedProgram/HostedBlenderSetup.ts";
 import * as HostedProgram from "../src/hostedProgram/HostedProgram.ts";
@@ -96,13 +93,16 @@ if blender:
             listener[0] = shown.pop("agentListener")
     # holdGrant: its listener never answers T3's grant, so it stays starting.
     hold_grant = shown.pop("holdGrant", False)
-    def refuse_calls():
-        # Blender Lab's listener on the port T3 gave it (JSON, NUL-terminated), refusing every
-        # call as the add-on does for a file changed on disk and not loaded yet.
+    def listen():
+        # Blender Lab's listener on the port T3 gave it, bound before it is reported ready.
         mcp = socket.socket()
         mcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         mcp.bind(("127.0.0.1", int(args[args.index("--t3-mcp-port") + 1])))
         mcp.listen(8)
+        return mcp
+    def refuse_calls(mcp):
+        # Answers in JSON, NUL-terminated, refusing every call as the add-on does for a file
+        # changed on disk and not loaded yet.
         while True:
             client, _ = mcp.accept()
             received = b""
@@ -140,7 +140,7 @@ if blender:
             kind = command.get("type")
             if kind == "grantAgentListener" and listener[0] == "starting" and not hold_grant:
                 if os.environ.get("STANDIN_REFUSAL"):
-                    threading.Thread(target=refuse_calls, daemon=True).start()
+                    threading.Thread(target=refuse_calls, args=(listen(),), daemon=True).start()
                 listener[0] = "ready"
                 state()
             if kind == "stopAgentListener":
@@ -218,8 +218,15 @@ def main():
     return 0
 `;
 
-/** Blender Lab's console script beside its environment's metadata, which setup reads its build from. */
-const installBlenderLab = (dir: string) => {
+const python = NodeChildProcess.execFileSync("sh", ["-c", "command -v python3"], {
+  encoding: "utf8",
+}).trim();
+
+/**
+ * Blender Lab's console script beside its environment's metadata, which setup reads its build
+ * from, running `source` as its `blmcp` module; `folder` holds the module.
+ */
+export const installBlenderLab = (dir: string, source = BLENDER_LAB) => {
   const bin = NodePath.join(dir, "blender-lab", "bin");
   const distInfo = NodePath.join(dir, "blender-lab", "lib", "python3.12", "site-packages");
   NodeFS.mkdirSync(bin, { recursive: true });
@@ -228,19 +235,15 @@ const installBlenderLab = (dir: string) => {
     NodePath.join(distInfo, "blender_mcp-1.0.3.dist-info", "METADATA"),
     "Name: blender-mcp\nVersion: 1.0.3\n",
   );
-  NodeFS.writeFileSync(NodePath.join(bin, "blmcp.py"), BLENDER_LAB);
+  NodeFS.writeFileSync(NodePath.join(bin, "blmcp.py"), source);
   const command = NodePath.join(bin, "blender-mcp");
   NodeFS.writeFileSync(
     command,
     `#!${python}\nimport sys\nfrom blmcp import main\nif __name__ == "__main__":\n    sys.exit(main())\n`,
     { mode: 0o755 },
   );
-  return command;
+  return { command, folder: bin };
 };
-
-const python = NodeChildProcess.execFileSync("sh", ["-c", "command -v python3"], {
-  encoding: "utf8",
-}).trim();
 
 export interface HostedProgramHostOptions {
   /** Profiles whose "Allow agents" is on; Blender's by default. */
@@ -297,7 +300,7 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
     NodeFS.mkdirSync(NodePath.join(dir, "run"), { mode: 0o700 });
     const allowAgents = options.allowAgents ?? ["blender"];
     const blenderMcp =
-      typeof options.blenderMcp === "object" ? installBlenderLab(dir) : options.blenderMcp;
+      typeof options.blenderMcp === "object" ? installBlenderLab(dir).command : options.blenderMcp;
     const base = makeMcpTestBaseLayer({
       baseDir: dir,
       prefix: "t3-hosted-host-state-",
@@ -342,33 +345,13 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
         ),
       ),
     ).pipe(Layer.provide(NodeServices.layer));
-    // No desktop Blender runs on this host: its add-on's port is one nothing listens on.
-    const desktopBlender = Layer.effect(
-      DesktopBlender.DesktopBlender,
-      Effect.gen(function* () {
-        const net = yield* NetService.NetService;
-        const fileSystem = yield* FileSystem.FileSystem;
-        return DesktopBlender.make({
-          port: yield* net.reserveLoopbackPort().pipe(Effect.orDie),
-          desktopBlenderRunning: Effect.succeed(false),
-          processAlive: () => Effect.succeed(false),
-          saveToken: fileSystem.makeTempDirectoryScoped({ prefix: "t3-move-" }).pipe(
-            Effect.map((folder) => ({
-              path: `${folder}/saved`,
-              written: fileSystem.exists(`${folder}/saved`).pipe(Effect.orElseSucceed(() => false)),
-            })),
-            Effect.orDie,
-          ),
-        });
-      }),
-    ).pipe(Layer.provide(Layer.mergeAll(NetService.layer, NodeServices.layer)));
     // Setup's readiness reaches the agents service from beside it, as the server wires it; a
     // person's profile saves are the RPC layer's, as in `server.ts`.
     const layer = Layer.mergeAll(
       HostedBlenderAgents.layerFollowSetup,
       HostedProgramProfileConfirmations.layer.pipe(Layer.provideMerge(HostedProgramSetup.layer)),
     ).pipe(
-      Layer.provideMerge(makeHostedProgramServices({ desktopBlender, systemRoot: root })),
+      Layer.provideMerge(makeHostedProgramServices({ systemRoot: root })),
       Layer.provideMerge(McpProviderSessions.layer),
       Layer.provideMerge(recording),
       Layer.provideMerge(base),

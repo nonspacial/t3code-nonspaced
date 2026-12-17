@@ -26,7 +26,7 @@ export interface MachineRun {
  * start and ends only when the test ends it, writing its output and exit code to its files as
  * the real wrapper does; its process outlives the server that started it.
  */
-export class Machine {
+export class HeavyRunMachine {
   available = 100 * GiB;
   /** False on a machine without systemd user scopes, where heavy runs aren't queued. */
   readonly scopes: boolean;
@@ -60,7 +60,7 @@ export class Machine {
   ) =>
     Effect.map(
       FiberSet.make(),
-      (processes) => new Machine(processes, launched, options?.scopes ?? true),
+      (processes) => new HeavyRunMachine(processes, launched, options?.scopes ?? true),
     );
 
   /** The run's command ends: what it printed and its exit code land in its files, then it exits. */
@@ -94,13 +94,14 @@ export class Machine {
           const run = machine.runs.get(groupOf(unit));
           return run === undefined || machine.dead.has(run.pid) ? undefined : groupOf(unit);
         }),
+      // As `systemctl --user stop` does, stopping a unit that isn't loaded fails.
       stopScope: (unit) =>
         Effect.suspend(() => {
           const run = machine.runs.get(groupOf(unit));
           return run === undefined || machine.dead.has(run.pid)
-            ? Effect.void
-            : machine.end(run, 143);
-        }).pipe(Effect.as(true)),
+            ? Effect.succeed(false)
+            : machine.end(run, 143).pipe(Effect.as(true));
+        }),
       launch: (input) =>
         Effect.gen(function* () {
           const group = groupOf(input.unit);

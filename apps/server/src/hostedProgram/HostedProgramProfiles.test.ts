@@ -23,6 +23,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostedBlenderHost from "../../testkit/HostedBlenderHost.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";
+import { watchedFiles } from "../heavyRun/watchedFiles.testkit.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProgramTestMarks from "./ProgramTestMarks.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
@@ -718,89 +719,100 @@ it.layer(support)("hosted program profiles", (it) => {
   it.effect(
     "T3 marks a profile tested only for the version and program a launch ran, and any change clears it",
     () =>
-      Effect.gen(function* () {
-        const { profiles, person } = yield* services;
-        const marks = yield* ProgramTestMarks.ProgramTestMarks;
-        const testedNow = profiles.get("fakecad").pipe(Effect.map((resolved) => resolved?.tested));
-        const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-        const saved = yield* profiles.agentSave(FAKECAD, threadA);
-        const ran = (
-          profile: HostedProgramProfile,
-          program: string,
-          withFrame: Uint8Array | false = false,
-          evidence: "observed" | "hook" = "observed",
-        ) =>
-          marks.mark({
-            profile,
-            program,
+      Effect.flatMap(Queue.unbounded<string>(), (removed) =>
+        Effect.gen(function* () {
+          const { profiles, person } = yield* services;
+          const marks = yield* ProgramTestMarks.ProgramTestMarks;
+          const testedNow = profiles
+            .get("fakecad")
+            .pipe(Effect.map((resolved) => resolved?.tested));
+          const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+          const saved = yield* profiles.agentSave(FAKECAD, threadA);
+          const ran = (
+            profile: HostedProgramProfile,
+            program: string,
+            withFrame: Uint8Array | false = false,
+            evidence: "observed" | "hook" = "observed",
+          ) =>
+            marks.mark({
+              profile,
+              program,
+              threadId: threadA,
+              frame: withFrame === false ? null : { png: withFrame, width: 1, height: 1 },
+              evidence,
+            });
+          // The screenshot files T3 keeps for the profile's marks.
+          const config = yield* ServerConfig.ServerConfig;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const keptFrames = fileSystem
+            .readDirectory(NodePath.join(config.stateDir, "hosted-programs", "fakecad"))
+            .pipe(
+              Effect.orElseSucceed((): ReadonlyArray<string> => []),
+              Effect.map((names) => names.filter((name) => name.endsWith(".png"))),
+            );
+          // A launch of an earlier version, or of another program than the profile runs: nothing.
+          yield* ran({ ...saved.profile, name: "Older FakeCAD" }, "/usr/bin/fakecad");
+          yield* ran(saved.profile, "/opt/elsewhere/fakecad");
+          // Only the plugin's word for an agent's unconfirmed profile, whose agent may have written
+          // the plugin: nothing either.
+          yield* ran(saved.profile, "/usr/bin/fakecad", png, "hook");
+          expect(yield* testedNow).toBeUndefined();
+          // This version and its program: marked, with the thread and the screenshot kept.
+          yield* ran(saved.profile, "/usr/bin/fakecad", png);
+          expect(yield* testedNow).toMatchObject({
+            revision: saved.revision,
+            program: "/usr/bin/fakecad",
             threadId: threadA,
-            frame: withFrame === false ? null : { png: withFrame, width: 1, height: 1 },
-            evidence,
+            screenshot: true,
           });
-        // The screenshot files T3 keeps for the profile's marks.
-        const config = yield* ServerConfig.ServerConfig;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const keptFrames = fileSystem
-          .readDirectory(NodePath.join(config.stateDir, "hosted-programs", "fakecad"))
-          .pipe(
-            Effect.orElseSucceed((): ReadonlyArray<string> => []),
-            Effect.map((names) => names.filter((name) => name.endsWith(".png"))),
+          expect(
+            (yield* profiles.listings).find((l) => l.profile.id === "fakecad")?.tested,
+          ).toEqual(yield* testedNow);
+          expect((yield* marks.screenshot("fakecad")).screenshot).toEqual({
+            mimeType: "image/png",
+            data: Buffer.from(png).toString("base64"),
+          });
+          // Another launch's test replaces the mark: its own frame, never the first's, which goes.
+          const later = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 9, 9]);
+          yield* ran(saved.profile, "/usr/bin/fakecad", later);
+          expect((yield* marks.screenshot("fakecad")).screenshot?.data).toBe(
+            Buffer.from(later).toString("base64"),
           );
-        // A launch of an earlier version, or of another program than the profile runs: nothing.
-        yield* ran({ ...saved.profile, name: "Older FakeCAD" }, "/usr/bin/fakecad");
-        yield* ran(saved.profile, "/opt/elsewhere/fakecad");
-        // Only the plugin's word for an agent's unconfirmed profile, whose agent may have written
-        // the plugin: nothing either.
-        yield* ran(saved.profile, "/usr/bin/fakecad", png, "hook");
-        expect(yield* testedNow).toBeUndefined();
-        // This version and its program: marked, with the thread and the screenshot kept.
-        yield* ran(saved.profile, "/usr/bin/fakecad", png);
-        expect(yield* testedNow).toMatchObject({
-          revision: saved.revision,
-          program: "/usr/bin/fakecad",
-          threadId: threadA,
-          screenshot: true,
-        });
-        expect((yield* profiles.listings).find((l) => l.profile.id === "fakecad")?.tested).toEqual(
-          yield* testedNow,
-        );
-        expect((yield* marks.screenshot("fakecad")).screenshot).toEqual({
-          mimeType: "image/png",
-          data: Buffer.from(png).toString("base64"),
-        });
-        // Another launch's test replaces the mark: its own frame, never the first's, which goes.
-        const later = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 9, 9]);
-        yield* ran(saved.profile, "/usr/bin/fakecad", later);
-        expect((yield* marks.screenshot("fakecad")).screenshot?.data).toBe(
-          Buffer.from(later).toString("base64"),
-        );
-        expect(yield* keptFrames).toHaveLength(1);
-        // Confirming changes nothing it runs, so the mark stays; and a plugin's word now counts.
-        yield* person.confirm("fakecad", reviewedOf(saved));
-        expect(yield* testedNow).toBeDefined();
-        // A routine close with no screenshot, of the same version and program, keeps the one there.
-        yield* ran(saved.profile, "/usr/bin/fakecad", false, "hook");
-        expect((yield* testedNow)?.screenshot).toBe(true);
-        expect((yield* marks.screenshot("fakecad")).screenshot?.data).toBe(
-          Buffer.from(later).toString("base64"),
-        );
-        expect(yield* keptFrames).toHaveLength(1);
-        // A person's edit changes what it runs: cleared, and changing it back doesn't restore it.
-        yield* savePreviewed({ ...FAKECAD, name: "FakeCAD 2" });
-        expect(yield* testedNow).toBeUndefined();
-        yield* savePreviewed(FAKECAD);
-        expect(yield* testedNow).toBeUndefined();
-        expect((yield* marks.screenshot("fakecad")).screenshot).toBeNull();
-        // A cleared mark's frame goes too, as settings change.
-        expect(
-          yield* keptFrames.pipe(Effect.repeat({ until: (frames) => frames.length === 0 })),
-        ).toHaveLength(0);
-      }).pipe(
-        Effect.provide(
-          ProgramTestMarks.layer.pipe(
-            Layer.provideMerge(layerWith()),
-            Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-tested-" })),
-            Layer.provideMerge(NodeServices.layer),
+          expect(yield* keptFrames).toHaveLength(1);
+          // Confirming changes nothing it runs, so the mark stays; and a plugin's word now counts.
+          yield* person.confirm("fakecad", reviewedOf(saved));
+          expect(yield* testedNow).toBeDefined();
+          // A routine close with no screenshot, of the same version and program, keeps the one there.
+          yield* ran(saved.profile, "/usr/bin/fakecad", false, "hook");
+          expect((yield* testedNow)?.screenshot).toBe(true);
+          expect((yield* marks.screenshot("fakecad")).screenshot?.data).toBe(
+            Buffer.from(later).toString("base64"),
+          );
+          expect(yield* keptFrames).toHaveLength(1);
+          // A person's edit changes what it runs: cleared, and changing it back doesn't restore it.
+          const [frame] = yield* keptFrames;
+          yield* savePreviewed({ ...FAKECAD, name: "FakeCAD 2" });
+          expect(yield* testedNow).toBeUndefined();
+          yield* savePreviewed(FAKECAD);
+          expect(yield* testedNow).toBeUndefined();
+          expect((yield* marks.screenshot("fakecad")).screenshot).toBeNull();
+          // A cleared mark's frame goes too, as settings change.
+          yield* Queue.take(removed).pipe(
+            Effect.repeat({ until: (path) => path.endsWith(`/${frame}`) }),
+          );
+          expect(yield* keptFrames).toHaveLength(0);
+        }).pipe(
+          Effect.provide(
+            ProgramTestMarks.layer.pipe(
+              Layer.provide(
+                watchedFiles((op, path) =>
+                  op === "remove" ? Queue.offer(removed, path) : Effect.void,
+                ),
+              ),
+              Layer.provideMerge(layerWith()),
+              Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-tested-" })),
+              Layer.provideMerge(NodeServices.layer),
+            ),
           ),
         ),
       ),
