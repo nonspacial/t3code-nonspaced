@@ -1351,11 +1351,12 @@ describe("heavy runs after a restart", () => {
       writeJournal(root, { id: "orphan", home });
       NodeFS.writeFileSync(filesOf(root, "orphan").exit, "0\n");
       const queue = yield* Layer.build(layerQueueAlone(root, machine, 1));
-      // Its folder turns read-only once the queue is open: a claim's write has nowhere to journal.
-      yield* Effect.acquireRelease(
-        Effect.sync(() => NodeFS.chmodSync(queueDir(root), 0o500)),
-        () => Effect.sync(() => NodeFS.chmodSync(queueDir(root), 0o700)),
+      // Once the queue is open, the claims file refuses every new claim, as a failed write does.
+      const claims = new NodeSqlite.DatabaseSync(NodePath.join(queueDir(root), "claims.sqlite"));
+      claims.exec(
+        "CREATE TRIGGER refuse_claims BEFORE INSERT ON claims BEGIN SELECT RAISE(ABORT, 'claim refused'); END",
       );
+      claims.close();
       const sends: Array<Sent> = [];
       const adopted: Array<Adopted> = [];
       yield* Layer.build(
