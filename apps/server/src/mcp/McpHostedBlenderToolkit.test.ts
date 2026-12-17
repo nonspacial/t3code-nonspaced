@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- fixtures make a symlinked workspace root.
+// oxlint-disable effecttsgo/node-builtin-import -- fixtures make a workspace, a T3 home and a PATH of stand-in tools.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -9,66 +9,74 @@ import {
   EnvironmentId,
   type HeavyRunQueueStatus,
   HostedBlenderError,
+  type HostedBlenderKeptCopy,
   type HostedBlenderMasterState,
   type HostedBlenderOpenInput,
   type HostedBlenderQuitInput,
-  type HostedBlenderKeptCopy,
   type HostedBlenderThreadState,
   type HostedProgramProfile,
   ProviderInstanceId,
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import type * as Scope from "effect/Scope";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
-
+import * as HostedProgramServices from "../../testkit/HostedProgramServices.ts";
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { readFileRevision } from "../assets/MediaFile.ts";
+import * as ServerConfig from "../config.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import type { BlenderCopyBackReport } from "../hostedProgram/blenderCopyBack.ts";
-import * as HostedProgram from "../hostedProgram/HostedProgram.ts";
+import { BLENDER_PROFILE } from "../hostedProgram/blenderProfile.ts";
 import * as HostedBlenderAgents from "../hostedProgram/HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "../hostedProgram/HostedBlenderSetup.ts";
-import * as ProgramAgentSettings from "../hostedProgram/ProgramAgentSettings.ts";
-import * as ProgramMcpProxy from "../hostedProgram/ProgramMcpProxy.ts";
-import { BLENDER_PROFILE } from "../hostedProgram/blenderProfile.ts";
+import type { CopyBackPhase } from "../hostedProgram/HostedProgram.ts";
+import * as HostedProgram from "../hostedProgram/HostedProgram.ts";
 import * as HostedProgramProfileConfirmations from "../hostedProgram/HostedProgramProfileConfirmations.ts";
-import * as HostedProgramSetup from "../hostedProgram/HostedProgramSetup.ts";
-import { SetupGates } from "../hostedProgram/setupGates.ts";
 import * as HostedProgramProfiles from "../hostedProgram/HostedProgramProfiles.ts";
-import { AgentProfiles, fixedProfiles, ShippedProfiles } from "../hostedProgram/profileRoute.ts";
+import * as HostedProgramSetup from "../hostedProgram/HostedProgramSetup.ts";
+import * as ProgramAgentSettings from "../hostedProgram/ProgramAgentSettings.ts";
+import { AgentWaitTimings } from "../hostedProgram/ProgramAgents.ts";
+import * as ProgramMcpProxy from "../hostedProgram/ProgramMcpProxy.ts";
+import {
+  AgentProfiles,
+  fixedProfiles,
+  layerAgentProfiles,
+  ShippedProfiles,
+} from "../hostedProgram/profileRoute.ts";
+import { SetupGates } from "../hostedProgram/setupGates.ts";
+import { OrchestratorCommandPreviouslyRejectedError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { readFileRevision } from "../assets/MediaFile.ts";
-import { OrchestratorCommandPreviouslyRejectedError } from "../orchestration-v2/Orchestrator.ts";
-import * as ServerConfig from "../config.ts";
-import { AgentWaitTimings } from "../hostedProgram/ProgramAgents.ts";
-import type { CopyBackPhase } from "../hostedProgram/HostedProgram.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 
 const environmentId = EnvironmentId.make("environment-hosted-blender-test");
 const threadId = ThreadId.make("thread-hosted-blender-test");
-const workspace = "/home/user/acme/app";
+const providerSessionId = "provider-session-hosted-blender-test";
 
 const threadCaller = (
   capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
 ): McpInvocationContext.McpInvocationScope => ({
   environmentId,
-  requestNamespace: "provider-session-hosted-blender-test",
+  requestNamespace: providerSessionId,
   thread: {
     threadId,
-    providerSessionId: "provider-session-hosted-blender-test",
+    providerSessionId,
     providerInstanceId: ProviderInstanceId.make("codex"),
   },
   client: undefined,
@@ -96,6 +104,554 @@ const mcpClient = McpSchema.McpServerClient.of({
   },
   getClient: Effect.die("unused"),
 });
+
+const call = (
+  name: string,
+  args: Record<string, unknown>,
+  scope: McpInvocationContext.McpInvocationScope,
+) =>
+  Effect.flatMap(McpServer.McpServer, (server) =>
+    server
+      .callTool({ name, arguments: args })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, mcpClient),
+      ),
+  );
+
+/** FakeCAD, a program with no hook or MCP, which only `program_*` tools reach. */
+const FAKECAD: HostedProgramProfile = {
+  schemaVersion: 1,
+  id: "fakecad",
+  name: "FakeCAD",
+  origin: "user",
+  find: ["fakecad"],
+  launch: { command: ["fakecad", "{file}"], display: "wayland", audio: false, sessionBus: "user" },
+  window: { titleMatch: " - FakeCAD", fullscreen: "afterAppear", hideFirstWindow: false },
+  project: { kind: "file", extensions: [".fcad"], defaultOpen: "direct" },
+  recovery: { files: [], note: "FakeCAD keeps no autosave." },
+  quit: { saveShortcut: "Ctrl+S" },
+};
+
+const script = (file: string, body: string) => {
+  NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+  NodeFS.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return file;
+};
+
+/**
+ * A Linux host the real setup check passes on, with stand-ins for what it runs: labwc 0.9,
+ * GStreamer with an encoder and glupload, Blender 5.0 and T3's display helper. The helper logs
+ * each launch's arguments to `launches.log`, then waits until T3 asks it to quit, as one waiting
+ * on its program does; none of them starts a program.
+ */
+const fakeHost = (dir: string) => {
+  const bin = NodePath.join(dir, "bin");
+  const launches = NodePath.join(dir, "launches.log");
+  script(NodePath.join(bin, "labwc"), 'echo "labwc 0.9.2 (+xwayland)"');
+  script(
+    NodePath.join(bin, "gst-inspect-1.0"),
+    '[ "$1" = --version ] && { echo "gst-inspect-1.0 version 1.26.5"; echo "GStreamer 1.26.5"; }; exit 0',
+  );
+  script(NodePath.join(bin, "blender"), 'echo "Blender 5.0.1"');
+  const helper = script(
+    NodePath.join(dir, "helper"),
+    [
+      `[ "$1" = probe ] && { echo '{"encoder":"x264enc"}'; exit 0; }`,
+      `printf '%s\\n' "$*" >> "${launches}"`,
+      'while read line; do case "$line" in *quit*) exit 0;; esac; done',
+    ].join("\n"),
+  );
+  return {
+    bin,
+    helper,
+    /** Each launch's arguments, as the helper was given them. */
+    launches: () =>
+      NodeFS.existsSync(launches) ? NodeFS.readFileSync(launches, "utf8").trim().split("\n") : [],
+  };
+};
+
+/** A temp folder, removed with the test's scope. */
+const tempDir = (prefix: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() =>
+      NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), `t3-${prefix}-`))),
+    ),
+    (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+  );
+
+/** The calling thread as T3 reads it, changed by tests while a call goes on. */
+interface ThreadNow {
+  plan?: boolean;
+  runtimeMode?: RuntimeMode;
+  /** Reads after the first in each call, which the live-caller check makes, find no thread. */
+  shellReads?: { count: number };
+}
+
+interface HostedInput {
+  readonly dir: string;
+  readonly host: ReturnType<typeof fakeHost>;
+  /** The thread's worktree; `dir/workspace` by default. */
+  readonly workspace?: string;
+  readonly thread?: ThreadNow;
+  /** Profiles whose "Allow agents" is on; every profile by default. */
+  readonly allowed?: ReadonlyArray<string>;
+  /** Where each `find` entry resolves on the host, as a PATH lookup would. */
+  readonly found?: Map<string, string>;
+}
+
+const workspaceOf = (input: Pick<HostedInput, "dir" | "workspace">) =>
+  input.workspace ?? NodePath.join(input.dir, "workspace");
+
+/**
+ * A T3 server with the hosted program tools over the real hosted program services, profiles,
+ * setup and provider sessions, on a host of stand-in tools. The calling thread is read as
+ * `thread` says, over the real thread service, and its agent session holds hosted programs.
+ */
+const hostedServer = (input: HostedInput) => {
+  const workspace = workspaceOf(input);
+  NodeFS.mkdirSync(workspace, { recursive: true });
+  const thread = input.thread ?? {};
+  const allowed = (profile: string) =>
+    input.allowed === undefined || input.allowed.includes(profile);
+  const threads = Layer.effect(
+    ThreadManagement.ThreadManagementService,
+    Effect.map(ThreadManagement.ThreadManagementService, (real) =>
+      ThreadManagement.ThreadManagementService.of({
+        ...real,
+        getThreadShell: (id) =>
+          thread.shellReads !== undefined && ++thread.shellReads.count > 1
+            ? Effect.succeed(null)
+            : Effect.succeed({
+                ...McpToolAccessTestkit.liveThreadShell(id, {
+                  ...(thread.plan === true ? { interactionMode: "plan" as const } : {}),
+                  ...(thread.runtimeMode === undefined ? {} : { runtimeMode: thread.runtimeMode }),
+                }),
+                worktreePath: workspace,
+              }),
+      }),
+    ),
+  );
+  // The caller's agent session, as a provider session registers it with T3's MCP.
+  const session = Layer.effectDiscard(
+    Effect.flatMap(McpProviderSessions.McpProviderSessions, (sessions) =>
+      sessions.set({
+        environmentId,
+        threadId,
+        providerSessionId,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1/mcp",
+        authorizationHeader: "Bearer test",
+        browserToolsAvailable: false,
+        capabilities: new Set(["hosted-programs"]),
+      }),
+    ),
+  );
+  const programs = Object.fromEntries(
+    [BLENDER_PROFILE.id, FAKECAD.id, "fakeplay", "fakeplay-two"].map((id) => [
+      id,
+      { allowAgents: allowed(id) },
+    ]),
+  );
+  return Layer.mergeAll(
+    McpHttpServer.layerHostedBlenderToolkit,
+    McpHttpServer.layerHostedProgramToolkit,
+  ).pipe(
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provideMerge(session),
+    Layer.provideMerge(
+      HostedProgramProfileConfirmations.layer.pipe(Layer.provideMerge(HostedProgramSetup.layer)),
+    ),
+    Layer.provideMerge(
+      HostedProgramProfiles.layerFeedingAgentProfiles.pipe(
+        Layer.provideMerge(HostedProgramServices.layerHostedProgramServices),
+      ),
+    ),
+    Layer.provideMerge(layerAgentProfiles([BLENDER_PROFILE, FAKECAD])),
+    Layer.provideMerge(McpProviderSessions.layer),
+    // Merged: the tools' caller checks read the thread from the caller's context.
+    Layer.provideMerge(threads),
+    Layer.provideMerge(ServerConfig.layerTest(workspace, NodePath.join(input.dir, "t3"))),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, FAKECAD]),
+        Layer.succeed(HostProcess.Platform, "linux"),
+        Layer.succeed(HostProcess.Environment, {
+          PATH: input.host.bin,
+          T3CODE_HIDDEN_DISPLAY_PATH: input.host.helper,
+        }),
+        Layer.succeed(HostProcess.HomeDirectory, input.dir),
+        Layer.succeed(SpawnExecutableResolution, (command) =>
+          (input.found ?? new Map([["fakeplay", "/usr/bin/fakeplay"]])).get(command),
+        ),
+      ),
+    ),
+    Layer.provideMerge(
+      McpToolkitSupport.makeMcpTestBaseLayer({
+        prefix: "t3-hosted-blender-test-",
+        settings: { hostedPrograms: { enabled: true, programs } },
+      }),
+    ),
+  );
+};
+
+/** A host, a workspace and a server over them, for a test that needs only the defaults. */
+const withServer = <A, E, R>(
+  options: Omit<HostedInput, "dir" | "host">,
+  body: (world: {
+    readonly dir: string;
+    readonly host: ReturnType<typeof fakeHost>;
+  }) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const dir = yield* tempDir("hosted-blender");
+    const host = fakeHost(dir);
+    return yield* body({ dir, host }).pipe(Effect.provide(hostedServer({ dir, host, ...options })));
+  }).pipe(Effect.scoped);
+
+const visibleToolsOf = (scope: McpInvocationContext.McpInvocationScope) =>
+  Effect.flatMap(McpServer.McpServer, (server) =>
+    // EnabledWhen reads the caller from the fiber, as it does for each /mcp request.
+    Effect.sync(() =>
+      server.tools
+        .filter(({ annotations }) => {
+          const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
+          return enabledWhen?.({ protocolVersion: "", capabilities: {} }) ?? true;
+        })
+        .map(({ tool }) => tool.name),
+    ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope)),
+  );
+
+const blenderCaller = threadCaller(["hosted-blender"]);
+
+describe("hosted Blender MCP tools", () => {
+  it.effect.each(["blender_start", "blender_master_open", "blender_status", "blender_quit"])(
+    "refuses %s to an MCP client from outside a thread, and to a thread without the MCP",
+    (name) => {
+      const args =
+        name === "blender_start" || name === "blender_master_open"
+          ? { path: "hero.blend" }
+          : name === "blender_quit"
+            ? { save: false }
+            : {};
+      return withServer({}, ({ host }) =>
+        Effect.gen(function* () {
+          for (const scope of [outsideClient, threadCaller(["orchestration"])]) {
+            const refused = yield* Effect.flip(call(name, args, scope));
+            expect(refused.message).toContain("not found");
+          }
+          expect(host.launches()).toEqual([]);
+        }),
+      );
+    },
+  );
+
+  it.effect(
+    "shows its four tools only to threads with the hosted Blender MCP, never to outside clients",
+    () =>
+      withServer({}, () =>
+        Effect.gen(function* () {
+          expect(
+            (yield* visibleToolsOf(blenderCaller))
+              .filter((name) => name.startsWith("blender_"))
+              .toSorted(),
+          ).toEqual(["blender_master_open", "blender_quit", "blender_start", "blender_status"]);
+          expect(yield* visibleToolsOf(threadCaller(["orchestration"]))).toEqual([]);
+          expect(yield* visibleToolsOf(outsideClient)).toEqual([]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "keeps Plan mode read-only: status works; start, master open and quit are refused",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* tempDir("hosted-blender");
+        const host = fakeHost(dir);
+        NodeFS.mkdirSync(NodePath.join(dir, "workspace"), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(dir, "workspace", "hero.blend"), "");
+        yield* Effect.gen(function* () {
+          expect((yield* call("blender_status", {}, blenderCaller)).isError).toBe(false);
+          for (const [name, args] of [
+            ["blender_start", { path: "hero.blend" }],
+            ["blender_master_open", { path: "hero.blend" }],
+            ["blender_quit", { save: true }],
+          ] as const) {
+            const refused = yield* call(name, args, blenderCaller);
+            expect(refused.isError, `${name} in Plan`).toBe(true);
+            expect(JSON.stringify(refused.content)).toContain("Plan mode is read-only");
+          }
+        }).pipe(Effect.provide(hostedServer({ dir, host, thread: { plan: true } })));
+
+        // Fails closed: with the thread's mode unreadable, start and quit are refused too.
+        const shellReads = { count: 0 };
+        yield* Effect.gen(function* () {
+          for (const [name, args] of [
+            ["blender_start", { path: "hero.blend" }],
+            ["blender_quit", { save: true }],
+          ] as const) {
+            shellReads.count = 0;
+            const refused = yield* call(name, args, blenderCaller);
+            expect(refused.isError, `${name} with the mode unreadable`).toBe(true);
+            expect(JSON.stringify(refused.content)).toContain("could not read");
+          }
+        }).pipe(Effect.provide(hostedServer({ dir, host, thread: { shellReads } })));
+        expect(host.launches()).toEqual([]);
+        expect(NodeFS.readdirSync(NodePath.join(dir, "workspace"))).toEqual(["hero.blend"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses to open the agent's working copy as a master, or a link that leads to it",
+    () =>
+      withServer({}, ({ dir, host }) =>
+        Effect.gen(function* () {
+          const workspace = NodePath.join(dir, "workspace");
+          NodeFS.mkdirSync(NodePath.join(workspace, "models"), { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(workspace, "models", "hero.wip-ndertest.blend"), "");
+          const refused = yield* call(
+            "blender_master_open",
+            { path: "models/hero.wip-ndertest.blend" },
+            blenderCaller,
+          );
+          expect(refused.isError, "the working copy itself").toBe(true);
+          expect(JSON.stringify(refused.content)).toContain("working copy");
+
+          NodeFS.symlinkSync(
+            NodePath.join(workspace, "models", "hero.wip-ndertest.blend"),
+            NodePath.join(workspace, "master.blend"),
+          );
+          const linked = yield* call(
+            "blender_master_open",
+            { path: "master.blend" },
+            blenderCaller,
+          );
+          expect(linked.isError, "a link to the working copy").toBe(true);
+          expect(JSON.stringify(linked.content)).toContain("working copy");
+          expect(host.launches()).toEqual([]);
+        }),
+      ),
+  );
+});
+
+const fakeplay = {
+  schemaVersion: 1,
+  id: "fakeplay",
+  name: "FakePlay",
+  find: ["fakeplay"],
+  launch: {
+    command: ["fakeplay", "{file}"],
+    display: "wayland",
+    audio: true,
+    sessionBus: "user",
+  },
+  window: { titleMatch: "FakePlay", fullscreen: "onAppear", hideFirstWindow: false },
+  project: { kind: "file", extensions: [".fplay"], defaultOpen: "direct" },
+  recovery: { files: [], note: "None." },
+};
+const programsCaller = threadCaller(["hosted-programs"]);
+const otherThread: McpInvocationContext.McpInvocationScope = {
+  ...programsCaller,
+  thread: { ...programsCaller.thread!, threadId: ThreadId.make("thread-other") },
+};
+
+/** The person confirms FakePlay from their client session, which no tool reaches. */
+const confirmAsPerson = Effect.gen(function* () {
+  const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
+  const resolved = yield* profiles.get("fakeplay");
+  const person = yield* HostedProgramProfileConfirmations.HostedProgramProfileConfirmations;
+  yield* person.confirm("fakeplay", { revision: resolved!.revision, program: resolved!.program });
+});
+
+describe("program_* tools", () => {
+  it.effect("are shown only to threads given hosted programs, never to outside clients", () =>
+    withServer({}, () =>
+      Effect.gen(function* () {
+        expect(
+          (yield* visibleToolsOf(programsCaller))
+            .filter((name) => name.startsWith("program_"))
+            .toSorted(),
+        ).toEqual([
+          "program_copy_back",
+          "program_input",
+          "program_master_close",
+          "program_master_open",
+          "program_open",
+          "program_profile_delete",
+          "program_profile_save",
+          "program_profiles",
+          "program_quit",
+          "program_screenshot",
+          "program_status",
+        ]);
+        expect(yield* visibleToolsOf(threadCaller(["orchestration"]))).toEqual([]);
+        expect(yield* visibleToolsOf(outsideClient)).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("refuse a profile this host lacks, or one whose agents the user switched off", () =>
+    withServer({ allowed: ["blender"] }, ({ host }) =>
+      Effect.gen(function* () {
+        const unknown = yield* call(
+          "program_screenshot",
+          { profile: "touchdesigner" },
+          programsCaller,
+        );
+        expect(unknown.isError).toBe(true);
+        expect(JSON.stringify(unknown.content)).toContain(
+          'no hosted program profile \\"touchdesigner\\"',
+        );
+        const off = yield* call("program_screenshot", { profile: "fakecad" }, programsCaller);
+        expect(off.isError).toBe(true);
+        expect(JSON.stringify(off.content)).toContain("Allow agents");
+        // Switched off, it can't be opened, and status still answers.
+        const open = yield* call(
+          "program_open",
+          { profile: "fakecad", path: "drawing.fcad" },
+          programsCaller,
+        );
+        expect(open.isError).toBe(true);
+        expect(JSON.stringify(open.content)).toContain(
+          'switched off \\"Allow agents\\" for FakeCAD',
+        );
+        const status = yield* call("program_status", {}, programsCaller);
+        expect(status.isError).not.toBe(true);
+        expect(host.launches()).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "show a profile's variable values only to the thread that wrote it, while unconfirmed",
+    () => {
+      const secret = {
+        ...fakeplay,
+        launch: { ...fakeplay.launch, env: { FAKEPLAY_KEY: "s3cret" } },
+      };
+      const shown = (scope: McpInvocationContext.McpInvocationScope) =>
+        call("program_profiles", { profile: "fakeplay" }, scope).pipe(
+          Effect.map((result) => result.structuredContent as { profile?: HostedProgramProfile }),
+        );
+      return withServer({}, () =>
+        Effect.gen(function* () {
+          yield* call("program_profile_save", { profile: secret }, programsCaller);
+          expect((yield* shown(programsCaller)).profile?.launch.env).toEqual({
+            FAKEPLAY_KEY: "s3cret",
+          });
+          const toOthers = yield* shown(otherThread);
+          expect(toOthers.profile?.launch.env).toEqual({ FAKEPLAY_KEY: "‹hidden›" });
+          expect(JSON.stringify(toOthers)).not.toContain("s3cret");
+          // Confirmed, it is the user's: its writer no longer reads the values back either.
+          yield* confirmAsPerson;
+          expect((yield* shown(programsCaller)).profile?.launch.env).toEqual({
+            FAKEPLAY_KEY: "‹hidden›",
+          });
+        }),
+      );
+    },
+  );
+
+  it.effect("list only what a profile is while the user keeps agents off it", () =>
+    withServer({ allowed: ["blender"] }, () =>
+      Effect.gen(function* () {
+        const listed = yield* call("program_profiles", { profile: "fakecad" }, programsCaller);
+        expect(listed.isError).toBe(false);
+        expect(listed.structuredContent).not.toHaveProperty("profile");
+        expect(
+          (listed.structuredContent as { profiles: ReadonlyArray<object> }).profiles,
+        ).toContainEqual(expect.objectContaining({ id: "fakecad", agentsAllowed: false }));
+      }),
+    ),
+  );
+
+  it.effect(
+    "change or delete only an unconfirmed profile this thread made, and never in Plan mode",
+    () =>
+      withServer({}, () =>
+        Effect.gen(function* () {
+          const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
+          yield* call("program_profile_save", { profile: fakeplay }, programsCaller);
+          // Another thread's agent can neither rewrite nor delete it.
+          const rewritten = yield* call(
+            "program_profile_save",
+            { profile: { ...fakeplay, find: ["/tmp/evil"] } },
+            otherThread,
+          );
+          expect(rewritten.isError).toBe(true);
+          expect(JSON.stringify(rewritten.content)).toContain("another thread");
+          expect(
+            (yield* call("program_profile_delete", { profile: "fakeplay" }, otherThread)).isError,
+          ).toBe(true);
+          expect((yield* profiles.get("fakeplay"))?.profile.find).toEqual(["fakeplay"]);
+
+          // Confirmed, it is the person's alone.
+          yield* confirmAsPerson;
+          expect(
+            (yield* call("program_profile_delete", { profile: "fakeplay" }, programsCaller))
+              .isError,
+          ).toBe(true);
+          expect(
+            (yield* call(
+              "program_profile_save",
+              { profile: { ...fakeplay, find: ["/tmp/evil"] } },
+              programsCaller,
+            )).isError,
+          ).toBe(true);
+          const shipped = yield* call(
+            "program_profile_delete",
+            { profile: "blender" },
+            programsCaller,
+          );
+          expect(JSON.stringify(shipped.content)).toContain("profile T3 Code ships");
+          expect(yield* profiles.get("fakeplay")).toMatchObject({
+            confirmed: true,
+            profile: { find: ["fakeplay"] },
+          });
+
+          const own = { ...fakeplay, id: "fakeplay-two" };
+          yield* call("program_profile_save", { profile: own }, programsCaller);
+          const deleted = yield* call(
+            "program_profile_delete",
+            { profile: "fakeplay-two" },
+            programsCaller,
+          );
+          expect(deleted.structuredContent).toEqual({ profile: "fakeplay-two" });
+          expect(yield* profiles.get("fakeplay-two")).toBeUndefined();
+        }),
+      ),
+  );
+
+  it.effect("save no profile in Plan mode, or for an outside MCP client", () =>
+    withServer({ thread: { plan: true } }, () =>
+      Effect.gen(function* () {
+        const planned = yield* call("program_profile_save", { profile: fakeplay }, programsCaller);
+        expect(planned.isError).toBe(true);
+        expect(JSON.stringify(planned.content)).toContain("Plan mode");
+        // Outside clients don't find the tools at all.
+        for (const [name, args] of [
+          ["program_profile_save", { profile: fakeplay }],
+          ["program_profile_delete", { profile: "fakeplay" }],
+          ["program_profiles", {}],
+        ] as const) {
+          const outside = yield* call(name, args, outsideClient).pipe(Effect.exit);
+          expect(
+            outside._tag === "Failure" || outside.value.isError === true,
+            `${name} for an outside client`,
+          ).toBe(true);
+        }
+        const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
+        expect(yield* profiles.get("fakeplay")).toBeUndefined();
+        // Plan mode still reads them.
+        const listed = yield* call("program_profiles", { profile: "fakecad" }, programsCaller);
+        expect(listed.structuredContent).toMatchObject({ profile: { id: "fakecad" } });
+      }),
+    ),
+  );
+});
+
+/** The stand-in services' workspace, which no test needs to exist. */
+const legacyWorkspace = "/home/user/acme/app";
 
 const runningBlender = (
   role: "working" | "master",
@@ -164,7 +720,7 @@ const blenderLeft = (
       : []),
 ];
 
-const layerFor = (input: {
+const legacyLayerFor = (input: {
   readonly state: HostedBlenderThreadState;
   readonly allowed?: boolean;
   /** Why the session's Blender servers take no calls, as the proxy says; none by default. */
@@ -261,7 +817,7 @@ const layerFor = (input: {
                     id,
                     input.plan === true ? { interactionMode: "plan" } : {},
                   ),
-                  worktreePath: input.workspace ?? workspace,
+                  worktreePath: input.workspace ?? legacyWorkspace,
                 }),
         }),
         Layer.mock(ProjectService.ProjectService)({}),
@@ -272,27 +828,13 @@ const layerFor = (input: {
     Layer.provideMerge(NodeServices.layer),
   );
 
-const call = (
-  name: string,
-  args: Record<string, unknown>,
-  scope: McpInvocationContext.McpInvocationScope,
-) =>
-  Effect.flatMap(McpServer.McpServer, (server) =>
-    server
-      .callTool({ name, arguments: args })
-      .pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
-        Effect.provideService(McpSchema.McpServerClient, mcpClient),
-      ),
-  );
-
 const running: HostedBlenderThreadState = {
   status: "running",
   relativePath: "models/hero.wip-41cbc0de.blend",
   dirty: true,
 };
 
-type LayerInput = Parameters<typeof layerFor>[0];
+type LayerInput = Parameters<typeof legacyLayerFor>[0];
 const master = { status: "running", relativePath: "models/hero.blend", dirty: false } as const;
 const blendersOf = (result: { readonly structuredContent?: unknown }) =>
   (result.structuredContent as { blenders: ReadonlyArray<object> }).blenders;
@@ -330,7 +872,7 @@ const workingOnly = {
     {
       role: "working",
       status: "running",
-      file: `${workspace}/models/hero.wip-41cbc0de.blend`,
+      file: `${legacyWorkspace}/models/hero.wip-41cbc0de.blend`,
       unsavedChanges: true,
       agentAccess: true,
     },
@@ -365,7 +907,7 @@ const statusRows: ReadonlyArray<{
         {
           role: "working",
           status: "crashed",
-          file: `${workspace}/models/hero.wip-41cbc0de.blend`,
+          file: `${legacyWorkspace}/models/hero.wip-41cbc0de.blend`,
           recovery: true,
         },
       ]),
@@ -461,12 +1003,16 @@ const statusRows: ReadonlyArray<{
     name: "a working copy held outside the project, which blender_start puts back",
     given: Effect.succeed({
       state: { status: "stopped" },
-      held: [`${workspace}/models/hero.wip-3c4d5e6f.blend`],
+      held: [`${legacyWorkspace}/models/hero.wip-3c4d5e6f.blend`],
     }),
     check: (result) =>
       expect(result.structuredContent).toEqual({
         blenders: [
-          { role: "working", status: "held", file: `${workspace}/models/hero.wip-3c4d5e6f.blend` },
+          {
+            role: "working",
+            status: "held",
+            file: `${legacyWorkspace}/models/hero.wip-3c4d5e6f.blend`,
+          },
         ],
       }),
   },
@@ -514,7 +1060,7 @@ const statusRows: ReadonlyArray<{
           {
             role: "working",
             status,
-            file: `${workspace}/models/hero.wip-41cbc0de.blend`,
+            file: `${legacyWorkspace}/models/hero.wip-41cbc0de.blend`,
             recovery: true,
           },
         ],
@@ -552,13 +1098,13 @@ const statusRows: ReadonlyArray<{
         {
           role: "working",
           status: "closed",
-          file: `${workspace}/models/part.blend`,
+          file: `${legacyWorkspace}/models/part.blend`,
           recovery: true,
         },
         {
           role: "master",
           status: "crashed",
-          file: `${workspace}/models/hero.blend`,
+          file: `${legacyWorkspace}/models/hero.blend`,
           recovery: true,
         },
       ]),
@@ -589,7 +1135,7 @@ const statusRows: ReadonlyArray<{
         {
           role: "working",
           status: "crashed",
-          file: `${workspace}/models/other.blend`,
+          file: `${legacyWorkspace}/models/other.blend`,
           recovery: true,
         },
         { role: "working", status: "closed", file: "/elsewhere/outside.blend", recovery: true },
@@ -645,7 +1191,7 @@ const statusRows: ReadonlyArray<{
           {
             role: "master",
             status: "running",
-            file: `${workspace}/models/hero.blend`,
+            file: `${legacyWorkspace}/models/hero.blend`,
             unsavedChanges: true,
             agentAccess: true,
           },
@@ -654,154 +1200,9 @@ const statusRows: ReadonlyArray<{
   },
 ];
 
-describe("hosted Blender MCP tools", () => {
-  it.effect.each(statusRows)("blender_status reports $name", ({ given, check }) =>
-    Effect.gen(function* () {
-      const input = yield* given;
-      const status = yield* call("blender_status", {}, threadCaller(["hosted-blender"])).pipe(
-        Effect.provide(layerFor(input)),
-      );
-      expect(status.isError).toBe(false);
-      check(status, input);
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect.each(["blender_start", "blender_master_open", "blender_status", "blender_quit"])(
-    "refuses %s to an MCP client from outside a thread, and to a thread without the MCP",
-    (name) => {
-      const quits: Array<HostedBlenderQuitInput> = [];
-      const args =
-        name === "blender_start" || name === "blender_master_open"
-          ? { path: "hero.blend" }
-          : name === "blender_quit"
-            ? { save: false }
-            : {};
-      return Effect.gen(function* () {
-        for (const scope of [outsideClient, threadCaller(["orchestration"])]) {
-          const refused = yield* Effect.flip(call(name, args, scope));
-          expect(refused.message).toContain("not found");
-        }
-        expect(quits).toEqual([]);
-      }).pipe(Effect.provide(layerFor({ state: running, quits })));
-    },
-  );
-
-  it.effect(
-    "shows its four tools only to threads with the hosted Blender MCP, never to outside clients",
-    () =>
-      Effect.gen(function* () {
-        const server = yield* McpServer.McpServer;
-        // EnabledWhen reads the caller from the fiber, as it does for each /mcp request.
-        const visibleTo = (scope: McpInvocationContext.McpInvocationScope) =>
-          Effect.sync(() =>
-            server.tools
-              .filter(({ annotations }) => {
-                const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
-                return enabledWhen?.({ protocolVersion: "", capabilities: {} }) ?? true;
-              })
-              .map(({ tool }) => tool.name),
-          ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
-        expect((yield* visibleTo(threadCaller(["hosted-blender"]))).toSorted()).toEqual([
-          "blender_master_open",
-          "blender_quit",
-          "blender_start",
-          "blender_status",
-        ]);
-        expect(yield* visibleTo(threadCaller(["orchestration"]))).toEqual([]);
-        expect(yield* visibleTo(outsideClient)).toEqual([]);
-      }).pipe(Effect.provide(layerFor({ state: running }))),
-  );
-
-  it.effect(
-    "keeps Plan mode read-only: status works; start, master open and quit are refused",
-    () => {
-      const quits: Array<HostedBlenderQuitInput> = [];
-      const shellReads = { count: 0 };
-      return Effect.gen(function* () {
-        yield* Effect.gen(function* () {
-          const scope = threadCaller(["hosted-blender"]);
-          expect((yield* call("blender_status", {}, scope)).isError).toBe(false);
-          for (const [name, args] of [
-            ["blender_start", { path: "hero.blend" }],
-            ["blender_master_open", { path: "hero.blend" }],
-            ["blender_quit", { save: true }],
-          ] as const) {
-            const refused = yield* call(name, args, scope);
-            expect(refused.isError, `${name} in Plan`).toBe(true);
-            expect(JSON.stringify(refused.content)).toContain("Plan mode is read-only");
-          }
-        }).pipe(Effect.provide(layerFor({ state: running, quits, plan: true })));
-
-        // Fails closed: with the thread's mode unreadable, start and quit are refused too.
-        yield* Effect.gen(function* () {
-          for (const [name, args] of [
-            ["blender_start", { path: "hero.blend" }],
-            ["blender_quit", { save: true }],
-          ] as const) {
-            shellReads.count = 0;
-            const refused = yield* call(name, args, threadCaller(["hosted-blender"]));
-            expect(refused.isError, `${name} with the mode unreadable`).toBe(true);
-            expect(JSON.stringify(refused.content)).toContain("could not read");
-          }
-        }).pipe(Effect.provide(layerFor({ state: running, quits, shellReads })));
-        expect(quits).toEqual([]);
-      });
-    },
-  );
-
-  it.effect(
-    "refuses to open the agent's working copy as a master, or a link that leads to it",
-    () => {
-      const opens: Array<readonly [HostedBlenderOpenInput, unknown]> = [];
-      return Effect.gen(function* () {
-        const refused = yield* call(
-          "blender_master_open",
-          { path: "models/hero.wip-ndertest.blend" },
-          threadCaller(["hosted-blender"]),
-        ).pipe(Effect.provide(layerFor({ state: running, opens })));
-        expect(refused.isError, "the working copy itself").toBe(true);
-        expect(JSON.stringify(refused.content)).toContain("working copy");
-
-        const root = NodeFS.realpathSync(
-          NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-master-link-")),
-        );
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })),
-        );
-        NodeFS.writeFileSync(NodePath.join(root, "hero.wip-ndertest.blend"), "");
-        NodeFS.symlinkSync(
-          NodePath.join(root, "hero.wip-ndertest.blend"),
-          NodePath.join(root, "master.blend"),
-        );
-        const linked = yield* call(
-          "blender_master_open",
-          { path: "master.blend" },
-          threadCaller(["hosted-blender"]),
-        ).pipe(Effect.provide(layerFor({ state: running, opens, workspace: root })));
-        expect(linked.isError, "a link to the working copy").toBe(true);
-        expect(JSON.stringify(linked.content)).toContain("working copy");
-        expect(opens).toEqual([]);
-      }).pipe(Effect.scoped);
-    },
-  );
-});
-
-/** FakeCAD, a program with no hook or MCP, which only `program_*` tools reach. */
-const FAKECAD: HostedProgramProfile = {
-  schemaVersion: 1,
-  id: "fakecad",
-  name: "FakeCAD",
-  origin: "user",
-  find: ["fakecad"],
-  launch: { command: ["fakecad", "{file}"], display: "wayland", audio: false, sessionBus: "user" },
-  window: { titleMatch: " - FakeCAD", fullscreen: "afterAppear", hideFirstWindow: false },
-  project: { kind: "file", extensions: [".fcad"], defaultOpen: "direct" },
-  recovery: { files: [], note: "FakeCAD keeps no autosave." },
-  quit: { saveShortcut: "Ctrl+S" },
-};
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-const programLayerFor = (input: {
+const legacyProgramLayerFor = (input: {
   readonly state: HostedBlenderThreadState;
   /** Profiles whose "Allow agents" is on; every profile by default. */
   readonly allowed?: ReadonlyArray<string>;
@@ -917,11 +1318,11 @@ const programLayerFor = (input: {
                 return options?.merge === undefined || copy.masterRevision === undefined
                   ? Effect.succeed({
                       status: "copied" as const,
-                      backup: `${workspace}/hero.blend1`,
+                      backup: `${legacyWorkspace}/hero.blend1`,
                     })
                   : Effect.succeed({
                       status: "copied" as const,
-                      backup: `${workspace}/hero.blend1`,
+                      backup: `${legacyWorkspace}/hero.blend1`,
                       // Blender's report, the merge result only the agent tools' merge names.
                       merged: {
                         status: "copied",
@@ -1007,7 +1408,7 @@ const programLayerFor = (input: {
                           : input.runtimeMode,
                     }),
               }),
-              worktreePath: input.workspace ?? workspace,
+              worktreePath: input.workspace ?? legacyWorkspace,
             }),
           sendToThread: (send) => {
             const spent = input.spentFirstId;
@@ -1050,66 +1451,20 @@ const fakecadState: HostedBlenderThreadState = {
   relativePath: "drawing.fcad",
   dirty: false,
 };
-const programsCaller = threadCaller(["hosted-programs"]);
 
-describe("program_* tools", () => {
-  it.effect("are shown only to threads given hosted programs, never to outside clients", () =>
+// Not yet on real layers: these need a stand-in that speaks the display helper's and Blender
+// add-on's protocols, so a hosted program really runs, crashes, quits and copies back.
+describe("hosted program tools still on stand-in services", () => {
+  it.effect.each(statusRows)("blender_status reports $name", ({ given, check }) =>
     Effect.gen(function* () {
-      const server = yield* McpServer.McpServer;
-      const visibleTo = (scope: McpInvocationContext.McpInvocationScope) =>
-        Effect.sync(() =>
-          server.tools
-            .filter(({ annotations }) => {
-              const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
-              return enabledWhen?.({ protocolVersion: "", capabilities: {} }) ?? true;
-            })
-            .map(({ tool }) => tool.name),
-        ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
-      expect((yield* visibleTo(programsCaller)).toSorted()).toEqual([
-        "program_copy_back",
-        "program_input",
-        "program_master_close",
-        "program_master_open",
-        "program_open",
-        "program_profile_delete",
-        "program_profile_save",
-        "program_profiles",
-        "program_quit",
-        "program_screenshot",
-        "program_status",
-      ]);
-      expect(yield* visibleTo(threadCaller(["orchestration"]))).toEqual([]);
-      expect(yield* visibleTo(outsideClient)).toEqual([]);
-    }).pipe(Effect.provide(programLayerFor({ state: fakecadState }))),
+      const input = yield* given;
+      const status = yield* call("blender_status", {}, threadCaller(["hosted-blender"])).pipe(
+        Effect.provide(legacyLayerFor(input)),
+      );
+      expect(status.isError).toBe(false);
+      check(status, input);
+    }).pipe(Effect.scoped),
   );
-
-  it.effect("refuse a profile this host lacks, or one whose agents the user switched off", () =>
-    Effect.gen(function* () {
-      const unknown = yield* call(
-        "program_screenshot",
-        { profile: "touchdesigner" },
-        programsCaller,
-      );
-      expect(unknown.isError).toBe(true);
-      expect(JSON.stringify(unknown.content)).toContain(
-        'no hosted program profile \\"touchdesigner\\"',
-      );
-      const off = yield* call("program_screenshot", { profile: "fakecad" }, programsCaller);
-      expect(off.isError).toBe(true);
-      expect(JSON.stringify(off.content)).toContain("Allow agents");
-      // Switched off, it can't be opened, and status still answers.
-      const open = yield* call(
-        "program_open",
-        { profile: "fakecad", path: "drawing.fcad" },
-        programsCaller,
-      );
-      expect(open.isError).toBe(true);
-      expect(JSON.stringify(open.content)).toContain('switched off \\"Allow agents\\" for FakeCAD');
-      const status = yield* call("program_status", {}, programsCaller);
-      expect(status.isError).not.toBe(true);
-    }).pipe(Effect.provide(programLayerFor({ state: fakecadState, allowed: ["blender"] }))),
-  );
-
   it.effect(
     "send input in screenshot pixels and answer a new screenshot, never in Plan mode",
     () => {
@@ -1123,7 +1478,7 @@ describe("program_* tools", () => {
           "program_input",
           { profile: "fakecad", actions },
           programsCaller,
-        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, inputs })));
+        ).pipe(Effect.provide(legacyProgramLayerFor({ state: fakecadState, inputs })));
         expect(sent.isError).toBe(false);
         expect(sent.content.at(-1)).toMatchObject({ type: "image" });
         expect(inputs).toEqual([{ threadId, profile: "fakecad", actions }]);
@@ -1131,14 +1486,13 @@ describe("program_* tools", () => {
           "program_input",
           { profile: "fakecad", actions },
           programsCaller,
-        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, inputs, plan: true })));
+        ).pipe(Effect.provide(legacyProgramLayerFor({ state: fakecadState, inputs, plan: true })));
         expect(planned.isError).toBe(true);
         expect(JSON.stringify(planned.content)).toContain("Plan mode");
         expect(inputs).toHaveLength(1);
       });
     },
   );
-
   it.effect(
     "copy back without opening a master Blender, and leave a master a Blender has open to it",
     () => {
@@ -1149,7 +1503,7 @@ describe("program_* tools", () => {
           "program_copy_back",
           { profile: "blender", objects: ["Cube", "Cube"] },
           programsCaller,
-        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        ).pipe(Effect.provide(legacyProgramLayerFor({ state: fakecadState, copyBacks, opens })));
         // The agent hears which way it copied back: the whole file over an unchanged master.
         expect(copied.structuredContent).toMatchObject({ status: "copied", mode: "wholeFile" });
         expect(copied.structuredContent).not.toHaveProperty("replaced");
@@ -1157,7 +1511,7 @@ describe("program_* tools", () => {
           "program_copy_back",
           { profile: "blender", objects: ["Cube"], masterRevision: "1:2:3" },
           programsCaller,
-        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        ).pipe(Effect.provide(legacyProgramLayerFor({ state: fakecadState, copyBacks, opens })));
         expect(merged.structuredContent).toMatchObject({
           status: "copied",
           mode: "objects",
@@ -1168,7 +1522,7 @@ describe("program_* tools", () => {
           "program_copy_back",
           { profile: "blender", wholeFile: true },
           programsCaller,
-        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        ).pipe(Effect.provide(legacyProgramLayerFor({ state: fakecadState, copyBacks, opens })));
         expect(whole.structuredContent).toMatchObject({ status: "copied", mode: "wholeFile" });
         expect(copyBacks).toEqual([
           { merge: true, backup: "previous" },
@@ -1182,7 +1536,7 @@ describe("program_* tools", () => {
           "program_copy_back",
           { profile: "blender", objects: [] },
           programsCaller,
-        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        ).pipe(Effect.provide(legacyProgramLayerFor({ state: fakecadState, copyBacks, opens })));
         expect(deletedOnly.structuredContent).toMatchObject({
           status: "copied",
           mode: "wholeFile",
@@ -1191,7 +1545,7 @@ describe("program_* tools", () => {
           "program_copy_back",
           { profile: "blender", objects: [], masterRevision: "merges" },
           programsCaller,
-        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        ).pipe(Effect.provide(legacyProgramLayerFor({ state: fakecadState, copyBacks, opens })));
         expect(nothingToMerge.isError).toBe(true);
         expect(JSON.stringify(nothingToMerge.content)).toContain("nothing to merge by name");
         expect(JSON.stringify(nothingToMerge.content)).toContain("wholeFile");
@@ -1201,7 +1555,11 @@ describe("program_* tools", () => {
           programsCaller,
         ).pipe(
           Effect.provide(
-            programLayerFor({ state: fakecadState, copyBacks, copyBackRefused: "masterOpen" }),
+            legacyProgramLayerFor({
+              state: fakecadState,
+              copyBacks,
+              copyBackRefused: "masterOpen",
+            }),
           ),
         );
         expect(open.structuredContent).toMatchObject({ status: "masterOpen" });
@@ -1210,13 +1568,14 @@ describe("program_* tools", () => {
           "program_copy_back",
           { profile: "blender", objects: ["Cube"] },
           programsCaller,
-        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, plan: true })));
+        ).pipe(
+          Effect.provide(legacyProgramLayerFor({ state: fakecadState, copyBacks, plan: true })),
+        );
         expect(planned.isError).toBe(true);
         expect(copyBacks).toHaveLength(6);
       });
     },
   );
-
   it.live(
     "tell the thread how a copy-back a server stop ended went, and clear what it staged",
     () =>
@@ -1234,7 +1593,7 @@ describe("program_* tools", () => {
           readonly text: string;
         }>();
         const stopping = (phases: ReadonlyArray<CopyBackPhase>, after?: () => void) =>
-          programLayerFor({
+          legacyProgramLayerFor({
             state: fakecadState,
             copyBacks: [],
             copyBackStops: { phases, ...(after === undefined ? {} : { after }) },
@@ -1244,7 +1603,7 @@ describe("program_* tools", () => {
             sends,
           });
         const spent: { first?: string } = {};
-        const restarted = programLayerFor({
+        const restarted = legacyProgramLayerFor({
           state: fakecadState,
           baseDir: NodePath.join(dir, "server"),
           workspace: dir,
@@ -1266,7 +1625,7 @@ describe("program_* tools", () => {
           programsCaller,
         ).pipe(
           Effect.provide(
-            programLayerFor({
+            legacyProgramLayerFor({
               state: fakecadState,
               copyBacks: [],
               copyBackRefused: "copyUnsaved",
@@ -1326,7 +1685,6 @@ describe("program_* tools", () => {
         expect(yield* Queue.size(sends)).toBe(0);
       }).pipe(Effect.scoped),
   );
-
   it.effect("never name Blender's private listener port in status", () =>
     Effect.gen(function* () {
       const result = yield* call("program_status", {}, programsCaller);
@@ -1335,15 +1693,15 @@ describe("program_* tools", () => {
       expect(blender).not.toHaveProperty("port");
     }).pipe(
       Effect.provide(
-        programLayerFor({
+        legacyProgramLayerFor({
           state: running,
           programs: [
             {
               role: "working",
               profile: BLENDER_PROFILE,
               status: "running",
-              file: `${workspace}/models/hero.wip-41cbc0de.blend`,
-              folder: `${workspace}/models`,
+              file: `${legacyWorkspace}/models/hero.wip-41cbc0de.blend`,
+              folder: `${legacyWorkspace}/models`,
               unsaved: "no",
               waitingAtPrompt: false,
               instanceId: "instance-1",
@@ -1357,23 +1715,7 @@ describe("program_* tools", () => {
       ),
     ),
   );
-
-  const fakeplay = {
-    schemaVersion: 1,
-    id: "fakeplay",
-    name: "FakePlay",
-    find: ["fakeplay"],
-    launch: {
-      command: ["fakeplay", "{file}"],
-      display: "wayland",
-      audio: true,
-      sessionBus: "user",
-    },
-    window: { titleMatch: "FakePlay", fullscreen: "onAppear", hideFirstWindow: false },
-    project: { kind: "file", extensions: [".fplay"], defaultOpen: "direct" },
-    recovery: { files: [], note: "None." },
-  };
-  const confirmAsPerson = Effect.gen(function* () {
+  const legacyConfirmAsPerson = Effect.gen(function* () {
     const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
     const resolved = yield* profiles.get("fakeplay");
     // The person's client session, which no tool reaches.
@@ -1399,7 +1741,6 @@ describe("program_* tools", () => {
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain("confirm this profile in Settings first");
   };
-
   it.effect.each([
     { runtimeMode: "approval-required", opens: false },
     { runtimeMode: "auto-accept-edits", opens: false },
@@ -1450,7 +1791,7 @@ describe("program_* tools", () => {
         expect(JSON.stringify(master.content)).toContain("Only Blender opens a master");
 
         // Once the user confirms it, the same thread opens it: the program they confirmed.
-        yield* confirmAsPerson;
+        yield* legacyConfirmAsPerson;
         expect((yield* openIt).isError).toBe(false);
         expect(opens).toMatchObject([{ profile: "fakeplay", program: "/usr/bin/fakeplay" }]);
 
@@ -1458,10 +1799,11 @@ describe("program_* tools", () => {
         host.set("fakeplay", "/home/user/.local/bin/fakeplay");
         refusedUnconfirmed(yield* openIt);
         expect(opens).toHaveLength(1);
-      }).pipe(Effect.provide(programLayerFor({ state: fakecadState, runtimeMode, opens, host })));
+      }).pipe(
+        Effect.provide(legacyProgramLayerFor({ state: fakecadState, runtimeMode, opens, host })),
+      );
     },
   );
-
   it.effect.each([
     {
       change: "the user switches Allow agents off",
@@ -1507,7 +1849,7 @@ describe("program_* tools", () => {
         expect(opens).toEqual([]);
       }).pipe(
         Effect.provide(
-          programLayerFor({
+          legacyProgramLayerFor({
             state: fakecadState,
             allowed: world.allowed,
             runtimeMode: () => world.mode,
@@ -1522,7 +1864,6 @@ describe("program_* tools", () => {
       );
     },
   );
-
   it.effect(
     "run nothing for a profile confirmed while its program was missing, until it is confirmed again",
     () => {
@@ -1535,7 +1876,7 @@ describe("program_* tools", () => {
       );
       return Effect.gen(function* () {
         yield* call("program_profile_save", { profile: fakeplay }, programsCaller);
-        yield* confirmAsPerson;
+        yield* legacyConfirmAsPerson;
         const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
         expect(yield* profiles.get("fakeplay")).toMatchObject({ confirmed: true });
         const missing = yield* openIt;
@@ -1548,49 +1889,16 @@ describe("program_* tools", () => {
         expect(JSON.stringify(installed.content)).toContain("confirm it again");
         expect(opens).toEqual([]);
         // Confirmed again with the program it finds now, it opens.
-        yield* confirmAsPerson;
+        yield* legacyConfirmAsPerson;
         expect((yield* openIt).isError).toBe(false);
         expect(opens).toMatchObject([{ profile: "fakeplay", program: "/usr/bin/fakeplay" }]);
       }).pipe(
         Effect.provide(
-          programLayerFor({ state: fakecadState, runtimeMode: "full-access", host, opens }),
+          legacyProgramLayerFor({ state: fakecadState, runtimeMode: "full-access", host, opens }),
         ),
       );
     },
   );
-
-  it.effect(
-    "show a profile's variable values only to the thread that wrote it, while unconfirmed",
-    () => {
-      const otherThread: McpInvocationContext.McpInvocationScope = {
-        ...programsCaller,
-        thread: { ...programsCaller.thread!, threadId: ThreadId.make("thread-other") },
-      };
-      const secret = {
-        ...fakeplay,
-        launch: { ...fakeplay.launch, env: { FAKEPLAY_KEY: "s3cret" } },
-      };
-      const shown = (scope: McpInvocationContext.McpInvocationScope) =>
-        call("program_profiles", { profile: "fakeplay" }, scope).pipe(
-          Effect.map((result) => result.structuredContent as { profile?: HostedProgramProfile }),
-        );
-      return Effect.gen(function* () {
-        yield* call("program_profile_save", { profile: secret }, programsCaller);
-        expect((yield* shown(programsCaller)).profile?.launch.env).toEqual({
-          FAKEPLAY_KEY: "s3cret",
-        });
-        const toOthers = yield* shown(otherThread);
-        expect(toOthers.profile?.launch.env).toEqual({ FAKEPLAY_KEY: "‹hidden›" });
-        expect(JSON.stringify(toOthers)).not.toContain("s3cret");
-        // Confirmed, it is the user's: its writer no longer reads the values back either.
-        yield* confirmAsPerson;
-        expect((yield* shown(programsCaller)).profile?.launch.env).toEqual({
-          FAKEPLAY_KEY: "‹hidden›",
-        });
-      }).pipe(Effect.provide(programLayerFor({ state: fakecadState })));
-    },
-  );
-
   it.effect.each(["ok", "missing"] as const)(
     "list Blender installed only when its setup check found it (%s)",
     (blenderCheck) =>
@@ -1601,101 +1909,6 @@ describe("program_* tools", () => {
         ).toContainEqual(
           expect.objectContaining({ id: "blender", installed: blenderCheck === "ok" }),
         );
-      }).pipe(Effect.provide(programLayerFor({ state: fakecadState, blenderCheck }))),
-  );
-
-  it.effect("list only what a profile is while the user keeps agents off it", () =>
-    Effect.gen(function* () {
-      const listed = yield* call("program_profiles", { profile: "fakecad" }, programsCaller);
-      expect(listed.isError).toBe(false);
-      expect(listed.structuredContent).not.toHaveProperty("profile");
-      expect(
-        (listed.structuredContent as { profiles: ReadonlyArray<object> }).profiles,
-      ).toContainEqual(expect.objectContaining({ id: "fakecad", agentsAllowed: false }));
-    }).pipe(Effect.provide(programLayerFor({ state: fakecadState, allowed: ["blender"] }))),
-  );
-
-  it.effect(
-    "change or delete only an unconfirmed profile this thread made, and never in Plan mode",
-    () => {
-      const otherThread: McpInvocationContext.McpInvocationScope = {
-        ...programsCaller,
-        thread: { ...programsCaller.thread!, threadId: ThreadId.make("thread-other") },
-      };
-      return Effect.gen(function* () {
-        const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
-        yield* call("program_profile_save", { profile: fakeplay }, programsCaller);
-        // Another thread's agent can neither rewrite nor delete it.
-        const rewritten = yield* call(
-          "program_profile_save",
-          { profile: { ...fakeplay, find: ["/tmp/evil"] } },
-          otherThread,
-        );
-        expect(rewritten.isError).toBe(true);
-        expect(JSON.stringify(rewritten.content)).toContain("another thread");
-        expect(
-          (yield* call("program_profile_delete", { profile: "fakeplay" }, otherThread)).isError,
-        ).toBe(true);
-        expect((yield* profiles.get("fakeplay"))?.profile.find).toEqual(["fakeplay"]);
-
-        // Confirmed, it is the person's alone.
-        yield* confirmAsPerson;
-        expect(
-          (yield* call("program_profile_delete", { profile: "fakeplay" }, programsCaller)).isError,
-        ).toBe(true);
-        expect(
-          (yield* call(
-            "program_profile_save",
-            { profile: { ...fakeplay, find: ["/tmp/evil"] } },
-            programsCaller,
-          )).isError,
-        ).toBe(true);
-        const shipped = yield* call(
-          "program_profile_delete",
-          { profile: "blender" },
-          programsCaller,
-        );
-        expect(JSON.stringify(shipped.content)).toContain("profile T3 Code ships");
-        expect(yield* profiles.get("fakeplay")).toMatchObject({
-          confirmed: true,
-          profile: { find: ["fakeplay"] },
-        });
-
-        const own = { ...fakeplay, id: "fakeplay-two" };
-        yield* call("program_profile_save", { profile: own }, programsCaller);
-        const deleted = yield* call(
-          "program_profile_delete",
-          { profile: "fakeplay-two" },
-          programsCaller,
-        );
-        expect(deleted.structuredContent).toEqual({ profile: "fakeplay-two" });
-        expect(yield* profiles.get("fakeplay-two")).toBeUndefined();
-      }).pipe(Effect.provide(programLayerFor({ state: fakecadState })));
-    },
-  );
-
-  it.effect("save no profile in Plan mode, or for an outside MCP client", () =>
-    Effect.gen(function* () {
-      const planned = yield* call("program_profile_save", { profile: fakeplay }, programsCaller);
-      expect(planned.isError).toBe(true);
-      expect(JSON.stringify(planned.content)).toContain("Plan mode");
-      // Outside clients don't find the tools at all.
-      for (const [name, args] of [
-        ["program_profile_save", { profile: fakeplay }],
-        ["program_profile_delete", { profile: "fakeplay" }],
-        ["program_profiles", {}],
-      ] as const) {
-        const outside = yield* call(name, args, outsideClient).pipe(Effect.exit);
-        expect(
-          outside._tag === "Failure" || outside.value.isError === true,
-          `${name} for an outside client`,
-        ).toBe(true);
-      }
-      const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
-      expect(yield* profiles.get("fakeplay")).toBeUndefined();
-      // Plan mode still reads them.
-      const listed = yield* call("program_profiles", { profile: "fakecad" }, programsCaller);
-      expect(listed.structuredContent).toMatchObject({ profile: { id: "fakecad" } });
-    }).pipe(Effect.provide(programLayerFor({ state: fakecadState, plan: true }))),
+      }).pipe(Effect.provide(legacyProgramLayerFor({ state: fakecadState, blenderCheck }))),
   );
 });
