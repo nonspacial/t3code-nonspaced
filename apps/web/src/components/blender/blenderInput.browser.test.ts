@@ -77,6 +77,8 @@ it("hands keys inside the pane to the program ahead of the app's shortcuts, keep
     key(stream.surface, "keydown", { code: "F6" });
     key(stream.surface, "keydown", { code: "F6", shiftKey: true });
     expect(shortcuts).toEqual(["F6"]);
+    // The keymap goes first, so the program reads every key with the person's layout.
+    expect(stream.sent[0]).toEqual({ type: "keymap", layout: "us", variant: "" });
     expect(stream.sent.filter((message) => message.type === "key")).toEqual([
       { type: "key", code: 48, pressed: true },
       { type: "key", code: 48, pressed: false },
@@ -137,7 +139,7 @@ it("B15: zooms with every notch scrolled while control was being taken, each whe
   ]);
 });
 
-it("leaves no key or button held in the program: not the click that took control, not a chord, not after letting go", () => {
+it("leaves no key or button held in the program: not the click that took control, not a chord or a cancelled press, not after letting go", () => {
   using stream = inControl();
   const at = { clientX: 60, clientY: 45 };
   // The left click that took control is still down when control arrives: never pressed.
@@ -150,11 +152,28 @@ it("leaves no key or button held in the program: not the click that took control
   pointer(stream.canvas, "pointermove", { ...at, button: 2, buttons: 6 });
   pointer(stream.canvas, "pointermove", { ...at, button: 1, buttons: 2 });
   pointer(stream.canvas, "pointerup", { ...at, button: 2, buttons: 0 });
+  // A cancelled press is released too.
+  pointer(stream.canvas, "pointerdown", { ...at, button: 0, buttons: 1 });
+  pointer(stream.canvas, "pointercancel", { ...at, button: -1, buttons: 0 });
   expect(stream.buttons(), "a chord").toEqual([
     { type: "button", button: 274, pressed: true },
     { type: "button", button: 273, pressed: true },
     { type: "button", button: 274, pressed: false },
     { type: "button", button: 273, pressed: false },
+    { type: "button", button: 272, pressed: true },
+    { type: "button", button: 272, pressed: false },
+  ]);
+
+  // The motion queued for the next frame goes out before a button changes, so a release lands
+  // where the drag ended.
+  stream.sent.length = 0;
+  pointer(stream.canvas, "pointerdown", { ...at, button: 0, buttons: 1 });
+  pointer(stream.canvas, "pointermove", { button: -1, buttons: 1, clientX: 110, clientY: 70 });
+  pointer(stream.canvas, "pointerup", { button: 0, buttons: 0, clientX: 110, clientY: 70 });
+  expect(stream.sent, "a queued move before the button").toEqual([
+    { type: "button", button: 272, pressed: true },
+    { type: "pointer", x: 200, y: 100 },
+    { type: "button", button: 272, pressed: false },
   ]);
 
   // Losing control (the pane disposes the input) releases what is still held, once.
