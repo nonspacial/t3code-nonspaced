@@ -1,5 +1,6 @@
 import * as NetService from "@t3tools/shared/Net";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import * as BlendFileWatcher from "../src/blend/BlendFileWatcher.ts";
@@ -21,11 +22,16 @@ import * as WorkspacePaths from "../src/workspace/WorkspacePaths.ts";
 
 const layerBlenderDetection = BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer));
 
-const layerHostedBlenderSetup = HostedBlenderSetup.layer.pipe(
-  Layer.provide(HiddenDisplayBinary.layer),
-  Layer.provide(layerBlenderDetection),
-  Layer.provide(ProcessRunner.layer),
-);
+/** Hosted Blender's real setup, reading `/etc`, `/dev` and `/proc` under `systemRoot`. */
+const layerHostedBlenderSetupAt = (systemRoot: string) =>
+  Layer.effect(
+    HostedBlenderSetup.HostedBlenderSetup,
+    HostedBlenderSetup.makeWith({ systemRoot }),
+  ).pipe(
+    Layer.provide(HiddenDisplayBinary.layer),
+    Layer.provide(layerBlenderDetection),
+    Layer.provide(ProcessRunner.layer),
+  );
 
 const layerProgramBudgets = ProgramBudgets.layer.pipe(Layer.provide(GpuMemory.layer));
 
@@ -34,16 +40,19 @@ const layerProgramTested = Layer.effect(
   ProgramTestMarks.ProgramTestMarks.pipe(Effect.map((marks) => marks.mark)),
 ).pipe(Layer.provide(ProgramTestMarks.layer));
 
-const layerHostedProgram = HostedProgram.layer.pipe(
-  Layer.provide(layerProgramTested),
-  Layer.provideMerge(layerHostedBlenderSetup),
-  Layer.provideMerge(layerProgramBudgets),
-  Layer.provide(HiddenDisplayBinary.layer),
-  Layer.provide(DesktopBlender.layer),
-  Layer.provide(BlendFileWatcher.layer),
-  Layer.provide(WorkspacePaths.layer),
-  Layer.provide(NetService.layer),
-);
+type DesktopBlenderLayer = Layer.Layer<DesktopBlender.DesktopBlender, never, FileSystem.FileSystem>;
+
+const layerHostedProgram = (desktopBlender: DesktopBlenderLayer, systemRoot: string) =>
+  HostedProgram.layer.pipe(
+    Layer.provide(layerProgramTested),
+    Layer.provideMerge(layerHostedBlenderSetupAt(systemRoot)),
+    Layer.provideMerge(layerProgramBudgets),
+    Layer.provide(HiddenDisplayBinary.layer),
+    Layer.provide(desktopBlender),
+    Layer.provide(BlendFileWatcher.layer),
+    Layer.provide(WorkspacePaths.layer),
+    Layer.provide(NetService.layer),
+  );
 
 const layerHostedBlenderAgents = HostedBlenderAgents.layer.pipe(
   Layer.provideMerge(ProgramAgentSettings.layer),
@@ -60,7 +69,20 @@ const layerProfiles = HostedProgramProfiles.layerFeedingAgentProfiles.pipe(
  * run without it) and `layerFollowSetup`, which can start a setup check. The caller supplies the
  * rest of a server: settings, config, threads, projects, MCP sessions and the platform.
  */
-export const layerHostedProgramServices = ProgramMcpProxy.layer.pipe(
-  Layer.provideMerge(layerHostedProgram),
-  Layer.provideMerge(layerProfiles),
-);
+export const makeHostedProgramServices = (options?: {
+  /** The desktop Blender a master's open asks first; the machine's, which tests may not reach. */
+  readonly desktopBlender?: DesktopBlenderLayer;
+  /** Where setup reads the host's `/etc`, `/dev` and `/proc`; the machine's own by default. */
+  readonly systemRoot?: string;
+}) =>
+  ProgramMcpProxy.layer.pipe(
+    Layer.provideMerge(
+      layerHostedProgram(
+        options?.desktopBlender ?? DesktopBlender.layer,
+        options?.systemRoot ?? "/",
+      ),
+    ),
+    Layer.provideMerge(layerProfiles),
+  );
+
+export const layerHostedProgramServices = makeHostedProgramServices();
