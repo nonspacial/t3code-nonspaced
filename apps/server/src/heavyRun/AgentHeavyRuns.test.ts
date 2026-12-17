@@ -513,35 +513,63 @@ it.live.skipIf(!userScopes)(
     }).pipe(Effect.scoped),
 );
 
-it.live.skipIf(!userScopes)("runs a relative command as the shell would, through a symlink", () =>
-  Effect.gen(function* () {
-    const root = yield* folders;
-    const work = NodePath.join(root, "work");
-    NodeFS.mkdirSync(NodePath.join(root, "real", "sub"), { recursive: true });
-    NodeFS.mkdirSync(work);
-    NodeFS.symlinkSync(NodePath.join(root, "real", "sub"), NodePath.join(work, "alias"));
-    const script = (said: string) => `#!/bin/sh\necho ${said}\n`;
-    NodeFS.writeFileSync(NodePath.join(root, "real", "job"), script("real"), { mode: 0o755 });
-    NodeFS.writeFileSync(NodePath.join(work, "job"), script("wrong"), { mode: 0o755 });
-    const context = yield* Layer.build(
-      HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
-        Layer.provide(hostOn(TEST_SLICE)),
-        Layer.provide(SecureRandom.layerWebCrypto),
-        Layer.provideMerge(NodeServices.layer),
-      ),
-    );
-    const chunks: Array<Uint8Array> = [];
-    yield* Context.get(context, HeavyRunQueue.HeavyRunQueue)
-      .request({
-        holder: "spelling test",
-        command: "./alias/../job",
-        args: [],
-        cwd: work,
-        onOutput: (chunk) => Effect.sync(() => chunks.push(chunk)),
-      })
-      .pipe(Stream.runDrain);
-    expect(Buffer.concat(chunks).toString()).toBe("real\n");
-  }).pipe(Effect.scoped),
+it.live.skipIf(!userScopes)(
+  "runs a relative command, or one on an empty or relative PATH entry, as the shell would in the run's folder, through a symlink",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folders;
+      const work = NodePath.join(root, "work");
+      NodeFS.mkdirSync(NodePath.join(root, "real", "sub"), { recursive: true });
+      NodeFS.mkdirSync(work);
+      NodeFS.symlinkSync(NodePath.join(root, "real", "sub"), NodePath.join(work, "alias"));
+      const script = (said: string) => `#!/bin/sh\necho ${said}\n`;
+      NodeFS.writeFileSync(NodePath.join(root, "real", "job"), script("real"), { mode: 0o755 });
+      NodeFS.writeFileSync(NodePath.join(work, "job"), script("wrong"), { mode: 0o755 });
+      const tool = (folder: string, said: string) => {
+        for (const at of [folder, NodePath.join(folder, "bin")]) {
+          NodeFS.mkdirSync(at, { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(at, "tool"), script(said), { mode: 0o755 });
+        }
+      };
+      tool(work, "run folder");
+      // The server's own folder has a tool of that name too.
+      const server = NodePath.join(root, "server");
+      tool(server, "server folder");
+      const context = yield* Layer.build(
+        HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
+          Layer.provide(hostOn(TEST_SLICE)),
+          Layer.provide(SecureRandom.layerWebCrypto),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      );
+      // Only after the queue is built: the working directory it reads is kept for the whole
+      // process, and this folder is gone once the case ends.
+      const before = process.cwd();
+      process.chdir(server);
+      yield* Effect.addFinalizer(() => Effect.sync(() => process.chdir(before)));
+      const said = Effect.fnUntraced(function* (command: string, env?: Record<string, string>) {
+        const chunks: Array<Uint8Array> = [];
+        yield* Context.get(context, HeavyRunQueue.HeavyRunQueue)
+          .request({
+            holder: "spelling test",
+            command,
+            args: [],
+            cwd: work,
+            ...(env === undefined ? {} : { env }),
+            onOutput: (chunk) => Effect.sync(() => chunks.push(chunk)),
+          })
+          .pipe(Stream.runDrain);
+        return Buffer.concat(chunks).toString();
+      });
+      expect(yield* said("./alias/../job")).toBe("real\n");
+      // An empty entry is the folder itself; a relative one, a folder under it.
+      for (const entries of [`:${systemPath}`, `bin:${systemPath}`]) {
+        expect([entries.split(":")[0], yield* said("tool", { PATH: entries })]).toEqual([
+          entries.split(":")[0],
+          "run folder\n",
+        ]);
+      }
+    }).pipe(Effect.scoped),
 );
 
 it.live.skipIf(!userScopes)(
@@ -582,54 +610,5 @@ it.live.skipIf(!userScopes)(
       // Cut in place: the same file, and the run's next line went to its new end, leaving no hole.
       expect(kept.includes(0)).toBe(false);
       expect(inodes[1]).toBe(inodes[0]);
-    }).pipe(Effect.scoped),
-);
-
-it.live.skipIf(!userScopes)(
-  "finds a command on an empty or relative PATH entry in the run's folder",
-  () =>
-    Effect.gen(function* () {
-      const root = yield* folders;
-      const tool = (folder: string, said: string) => {
-        for (const at of [folder, NodePath.join(folder, "bin")]) {
-          NodeFS.mkdirSync(at, { recursive: true });
-          NodeFS.writeFileSync(NodePath.join(at, "tool"), `#!/bin/sh\necho ${said}\n`, {
-            mode: 0o755,
-          });
-        }
-      };
-      const work = NodePath.join(root, "work");
-      tool(work, "run folder");
-      // The server's own folder has a tool of that name too.
-      const server = NodePath.join(root, "server");
-      tool(server, "server folder");
-      const before = process.cwd();
-      process.chdir(server);
-      yield* Effect.addFinalizer(() => Effect.sync(() => process.chdir(before)));
-      const context = yield* Layer.build(
-        HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
-          Layer.provide(hostOn(TEST_SLICE)),
-          Layer.provide(SecureRandom.layerWebCrypto),
-          Layer.provideMerge(NodeServices.layer),
-        ),
-      );
-      // An empty entry is the folder itself; a relative one, a folder under it.
-      for (const entries of [`:${systemPath}`, `bin:${systemPath}`]) {
-        const chunks: Array<Uint8Array> = [];
-        yield* Context.get(context, HeavyRunQueue.HeavyRunQueue)
-          .request({
-            holder: "path test",
-            command: "tool",
-            args: [],
-            cwd: work,
-            env: { PATH: entries },
-            onOutput: (chunk) => Effect.sync(() => chunks.push(chunk)),
-          })
-          .pipe(Stream.runDrain);
-        expect([entries.split(":")[0], Buffer.concat(chunks).toString()]).toEqual([
-          entries.split(":")[0],
-          "run folder\n",
-        ]);
-      }
     }).pipe(Effect.scoped),
 );

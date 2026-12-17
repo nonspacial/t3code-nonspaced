@@ -481,7 +481,7 @@ describe("HostedProgramSetup", () => {
     "Install with agent starts one thread per profile in the scratch project, as a new thread with the person's defaults, and a second request reopens it",
     () =>
       Effect.gen(function* () {
-        const { setup, launched, setupThreads, archive, scratchProject } = yield* harness;
+        const { setup, launched, setupThreads, scratchProject } = yield* harness;
         const first = yield* setup.installWithAgent("fakeview");
         const [thread, ...others] = yield* launched;
         expect(others).toEqual([]);
@@ -503,11 +503,6 @@ describe("HostedProgramSetup", () => {
         // Another device's request, or a second click: the same thread.
         expect(yield* setup.installWithAgent("fakeview")).toEqual(first);
         expect(yield* launched).toHaveLength(1);
-        // Once that thread is gone, its entry goes and a request starts a new one.
-        yield* archive(first.threadId);
-        const second = yield* setup.installWithAgent("fakeview");
-        expect(second.threadId).not.toBe(first.threadId);
-        expect(yield* launched).toHaveLength(2);
       }).pipe(Effect.scoped),
   );
 
@@ -726,12 +721,15 @@ describe("HostedProgramSetup", () => {
     "an archived or deleted setup thread's record goes as it is announced, never a newer one",
     () =>
       Effect.gen(function* () {
-        const { setup, setupThreads, archive, deleteUnheard, announce } = yield* harness;
+        const { setup, setupThreads, archive, deleteUnheard, announce, launched } = yield* harness;
         const first = yield* setup.installWithAgent("fakeview");
         yield* archive(first.threadId);
         expect((yield* setupThreads).fakeview).toBeUndefined();
-        // Gone before the next request, which replaced its record; its event comes late.
+        // Once that thread is gone, a request starts a new one.
         const second = yield* setup.installWithAgent("fakeview");
+        expect(second.threadId).not.toBe(first.threadId);
+        expect(yield* launched).toHaveLength(2);
+        // Gone before the next request, which replaced its record; its event comes late.
         yield* deleteUnheard(second.threadId);
         const third = yield* setup.installWithAgent("fakeview");
         expect(third.threadId).not.toBe(second.threadId);
