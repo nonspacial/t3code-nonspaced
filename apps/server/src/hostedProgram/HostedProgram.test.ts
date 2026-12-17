@@ -9912,6 +9912,11 @@ const HOOK_JSON: HostedProgramProfile = {
   ...HOOK_RELOADS,
   project: { ...HOOK_RELOADS.project, extensions: [".fcad", ".json"] },
 };
+/** FakeCAD with a title marker but no window rule: its main window is only a guess. */
+const UNRULED: HostedProgramProfile = {
+  ...FAKECAD,
+  window: { fullscreen: "afterAppear", hideFirstWindow: false, unsavedTitleMarker: "*" },
+};
 /** Names `{plugin}`, a file T3 writes only for its shipped profiles. */
 const NAMES_T3_PLUGIN: HostedProgramProfile = {
   ...UNMARKED,
@@ -11292,6 +11297,24 @@ shared("A program without a hook", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("unsaved is read only from the window the profile names", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitStatus } = yield* fakecad(
+        "hookless-no-rule",
+        { close: "exits" },
+        UNRULED,
+      );
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      // Its oldest window is a guess at the main one, so its title said nothing: not clean.
+      expect(yield* awaitStatus("closed")).toEqual({
+        status: "closed",
+        relativePath: "drawing.fcad",
+        recovery: false,
+      });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("a profile's own answer window waits for a prompt that comes late", () =>
     Effect.gen(function* () {
       const patient: HostedProgramProfile = { ...FAKECAD, close: { answerTimeoutMs: 3000 } };
@@ -11305,6 +11328,44 @@ shared("A program without a hook", (it) => {
       yield* service.quit({ threadId, save: false });
       expect(yield* awaitState(waiting)).toMatchObject({ waitingAtPrompt: { program: "FakeCAD" } });
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("a clean program slow to exit is never shown waiting for the person", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState } = yield* fakecad("hookless-slow", {
+        close: "slow-exit",
+      });
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      const seen: Array<HostedBlenderThreadState> = [];
+      yield* awaitState((state) => {
+        seen.push(state);
+        return state.status === "stopped";
+      });
+      expect(seen.filter(waiting)).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a close with no main window to go to says so", () =>
+    Effect.gen(function* () {
+      const { service, openRunning } = yield* fakecad("hookless-no-main", { close: "nothing" });
+      yield* openRunning;
+      const failed = yield* service.quit({ threadId, save: false }).pipe(Effect.flip);
+      expect(failed.reason).toBe("noWindowToClose");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a save is taken from the window the profile names, and from a file that is there",
+    () =>
+      Effect.gen(function* () {
+        // Unmarked, but its main window is only a guess: the shortcut goes, and nothing confirms it.
+        const guessed = yield* fakecad("hookless-save-guess", { save: "nothing" }, UNRULED);
+        yield* guessed.openRunning;
+        const unconfirmed = yield* guessed.service.quit({ threadId, save: true }).pipe(Effect.flip);
+        expect(unconfirmed.reason).toBe("saveNotConfirmed");
+        expect(guessed.commands().some((command) => command.type === "key")).toBe(true);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("a file gone from disk is no proof of a save", () =>
@@ -11384,6 +11445,24 @@ shared("A program without a hook", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("a pane shown while a close is asked streams once the program stays open", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, commands } = yield* fakecad(
+        "hookless-capture",
+        { close: "ignores", dirty: true },
+      );
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      yield* attach(service, false);
+      yield* awaitState(waiting);
+      const lastCapture = () =>
+        commands()
+          .filter((command) => command.type === "pause" || command.type === "resume")
+          .at(-1)?.type;
+      yield* fileAppears(dir, NodePath.join(dir, "commands.log"), () => lastCapture() === "resume");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("an exit T3 never heard the status of is no clean close", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitStatus } = yield* fakecad("hookless-vanishes", {
@@ -11444,6 +11523,75 @@ shared("A program without a hook", (it) => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("a save confirmed for a close the program left unanswered keeps no claim", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitStatus, answer } = yield* fakecad(
+        "hookless-save-stale",
+        { close: "ignores", save: "revision" },
+        UNRULED,
+      );
+      yield* openRunning;
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("quitUnanswered");
+      // Edited on since, then it crashes: its file's state is unknown again, so a card is kept.
+      answer("crash");
+      expect(yield* awaitStatus("crashed")).toEqual({
+        status: "crashed",
+        relativePath: "drawing.fcad",
+        recovery: false,
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a close has one answer window, however slowly the helper answers", () =>
+    Effect.gen(function* () {
+      const { service, openRunning } = yield* fakecad(
+        "hookless-one-window",
+        { close: "late-prompt", dirty: true, ackDelay: 0.7, promptDelay: 0.6 },
+        FAKECAD,
+        { timings: { answer: Duration.millis(1000) } },
+      );
+      yield* openRunning;
+      // The prompt came 1.3 s after the close was sent: past the one answer window.
+      const failed = yield* service.quit({ threadId, save: false }).pipe(Effect.flip);
+      expect(failed.reason).toBe("quitUnanswered");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a prompt answered by saving a while before exiting is still the close", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, awaitStatus, answer } = yield* fakecad(
+        "hookless-slow-save",
+        { close: "prompts", dirty: true, saveFor: 5 },
+      );
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      yield* awaitState(waiting);
+      answer("dismiss-then-exit");
+      // Its prompt answered, nothing waits on the person while it saves.
+      yield* awaitState((state) => state.status === "running" && !waiting(state));
+      expect((yield* awaitStatus("closed")).status).toBe("closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a window back during a close leaves no closing outcome for the next start", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, outcomes } = yield* fakecad(
+        "hookless-returns-outcome",
+        { close: "returns", dirty: true },
+        FAKECAD,
+        { timings: { windowless: Duration.seconds(5) } },
+      );
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      yield* fileAppears(dir, NodePath.join(dir, "returned"));
+      // Open again, a crash of T3 now must read as a crash, never as this close.
+      const launches = NodePath.join(dir, "userdata", "hosted-programs", "fakecad", "launches");
+      const launch = NodePath.join(launches, NodeFS.readdirSync(launches)[0]!);
+      yield* fileAppears(launch, NodePath.join(launch, "outcome"), () => outcomes().length === 0);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("a close's outcome on disk ends as the close does, however its writes interleave", () =>
     Effect.gen(function* () {
       // Once armed, the next write of a launch's outcome takes a second; each write and removal
@@ -11497,6 +11645,55 @@ shared("A program without a hook", (it) => {
       expect(yield* Queue.take(landed)).toBe("remove");
       expect(outcomes()).toEqual([]);
       expect(dir).toBeTruthy();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a window back after a close streams again, and a save before it no longer counts",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, openRunning, commands, awaitStatus, answer } = yield* fakecad(
+          "hookless-returns",
+          { close: "returns", save: "revision" },
+          UNRULED,
+          { timings: { windowless: Duration.seconds(5) } },
+        );
+        yield* openRunning;
+        yield* service.quit({ threadId, save: true });
+        yield* fileAppears(dir, NodePath.join(dir, "returned"));
+        yield* attach(service, false);
+        const lastCapture = () =>
+          commands()
+            .filter((command) => command.type === "pause" || command.type === "resume")
+            .at(-1)?.type;
+        yield* fileAppears(
+          dir,
+          NodePath.join(dir, "commands.log"),
+          () => lastCapture() === "resume",
+        );
+        // Edited on, then a crash: its save no longer has the last word, so a card is kept.
+        answer("crash");
+        expect(yield* awaitStatus("crashed")).toEqual({
+          status: "crashed",
+          relativePath: "drawing.fcad",
+          recovery: false,
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("the helper's late word that it had no window to close still counts", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState } = yield* fakecad("hookless-late-ack", {
+        close: "nothing",
+        dirty: true,
+        ackDelay: 0.7,
+      });
+      yield* openRunning;
+      const failed = yield* service.quit({ threadId, save: false }).pipe(Effect.flip);
+      expect(failed.reason).toBe("quitUnanswered");
+      yield* awaitState(waiting);
+      // No close was sent after all, so nothing waits on the person.
+      yield* awaitState((state) => state.status === "running" && !waiting(state));
     }).pipe(Effect.scoped),
   );
 
@@ -11841,6 +12038,27 @@ shared("A program whose hook reloads", (it) => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("keeps no displaced work from a restore that wasn't asked to replace any", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState } = yield* fakecad(
+        "hook-restore",
+        { hook: {} },
+        HOOK_RELOADS,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      yield* service.reopen({ threadId, key: "fakecad|workspace:drawing.fcad", restore: true });
+      expect(yield* firstState(service)).not.toHaveProperty("reloadKept");
+      expect(recoveryOfDrawing(dir)?.contents).toBe("unsaved work");
+      // Nor at the end of the run, which finds what the restore staged.
+      yield* service.quit({ threadId, save: false });
+      yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
+      expect(recoveryOfDrawing(dir)?.contents).toBe("unsaved work");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "keeps work its hook staged for a reload at the end of the run, named apart from its note",
     () =>
@@ -12030,6 +12248,22 @@ shared("A program whose hook says nothing yet", (it) => {
           recovery: true,
         });
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("forgets what its hook said holds a close once the hook goes away", () =>
+    Effect.gen(function* () {
+      const { openRunning, awaitState } = yield* fakecad(
+        "hook-drops-held",
+        { hook: { drop: true, held: true } },
+        HOOKED,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && "quitHeld" in state);
+      const fallen = yield* awaitState(
+        (state) => state.status === "running" && state.unsavedUnknown === true,
+      );
+      expect(fallen).not.toHaveProperty("quitHeld");
+    }).pipe(Effect.scoped),
   );
 
   it.effect("is unknown, never clean, until its hook's first state", () =>
@@ -12264,6 +12498,22 @@ shared("Open modes and working copies for any program", (it) => {
         yield* workspace.awaitState(isRunning);
         expect(workspace.launches()[0]?.program.at(-1)).toBe(NodeFS.realpathSync(workspace.dir));
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("a profile with no project starts empty", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, launches } = yield* fakecad(
+        "mode-empty",
+        {},
+        FAKECAD_EMPTY,
+      );
+      yield* service.open({ threadId }, { profile: FAKECAD_EMPTY });
+      expect(yield* awaitState(isRunning)).toMatchObject({
+        relativePath: "FakeCAD",
+        openFile: { kind: "untitled" },
+      });
+      expect(launches()[0]?.program).toEqual([NodePath.join(dir, "bin", "fakecad")]);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("a profile with no project reopens empty from its card, keeping the card's copy", () =>
@@ -13594,6 +13844,82 @@ shared("Open modes and working copies for any program", (it) => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("two programs' copies of one master leave either free to open that master", () =>
+    Effect.gen(function* () {
+      const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
+      const { service } = yield* fakecad("master-two-copies", {}, FAKECAD, {
+        threadSettled: false,
+      });
+      const entry = (profile: string) => (until: (state: HostedBlenderThreadState) => boolean) =>
+        service.threadState(threadId).pipe(
+          Stream.map((state) => programEntry(state, profile)),
+          Stream.filter(until),
+          Stream.runHead,
+        );
+      for (const profile of [FAKECAD, OTHERCAD]) {
+        yield* service.open(
+          { threadId, relativePath: "drawing.fcad", workingCopy: true },
+          { profile },
+        );
+        yield* entry(profile.id)(knownClean);
+        yield* service.quit({ threadId, save: false }, { profile: profile.id });
+        yield* entry(profile.id)((state) => state.status !== "running");
+      }
+      // Both remember drawing.fcad as their master; neither runs it, so either may open it.
+      yield* service.openMaster({ threadId, relativePath: "drawing.fcad" }, { profile: OTHERCAD });
+      expect(yield* firstMaster(service, threadId, "othercad")).toMatchObject({
+        relativePath: "drawing.fcad",
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("another program switching masters leaves a master of the same file running", () =>
+    Effect.gen(function* () {
+      const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
+      const { dir, service } = yield* fakecad(
+        "master-same-file-programs",
+        { close: "exits" },
+        FAKECAD,
+        { threadSettled: false },
+      );
+      NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+      const othercad = (until: (state: HostedBlenderThreadState) => boolean) =>
+        service.threadState(threadId).pipe(
+          Stream.map((state) => programEntry(state, "othercad")),
+          Stream.filter(until),
+          Stream.runHead,
+        );
+      // FakeCAD's master is drawing.fcad, open and clean.
+      yield* service.openMaster({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* service.masterState(threadId, "fakecad").pipe(
+        Stream.filter(
+          (state) =>
+            state.status === "running" && !state.dirty && state.unsavedUnknown === undefined,
+        ),
+        Stream.runHead,
+      );
+      // OtherCAD takes a working copy of the same file, then switches to another master.
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: OTHERCAD },
+      );
+      yield* othercad(knownClean);
+      yield* service.quit({ threadId, save: false }, { profile: "othercad" });
+      yield* othercad((state) => state.status !== "running");
+      yield* service.open(
+        { threadId, relativePath: "other.fcad", workingCopy: true },
+        { profile: OTHERCAD },
+      );
+      expect(yield* firstMaster(service, threadId, "othercad")).toMatchObject({
+        relativePath: "other.fcad",
+      });
+      expect(yield* firstMaster(service, threadId, "fakecad")).toMatchObject({
+        status: "running",
+        relativePath: "drawing.fcad",
+      });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("a master's copy of another file belongs to its own program's master alone", () =>
     Effect.gen(function* () {
       const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
@@ -13746,6 +14072,22 @@ shared("Open modes and working copies for any program", (it) => {
         answer("loaded");
         yield* awaitState(knownClean);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("a save by shortcut never waits on a title that has nothing to settle", () =>
+    Effect.gen(function* () {
+      const { service, awaitState } = yield* fakecad("save-no-settle", {
+        close: "exits",
+        dirty: true,
+        save: "marker",
+      });
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const started = yield* Clock.currentTimeMillis;
+      yield* service.quit({ threadId, save: true }, { profile: "fakecad" });
+      // Well inside the save's own confirmation window, which a wait for a settle would use up.
+      expect((yield* Clock.currentTimeMillis) - started).toBeLessThan(1500);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("a save while the title never settles is not confirmed, and sends no keys", () =>
@@ -15968,6 +16310,60 @@ shared("Several programs in one thread", (it) => {
       });
     }).pipe(Effect.scoped),
   );
+
+  it.effect("a viewer leaving pauses its program before it lets go of what it held", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, openBlender, openFakecad, untilCapture, blenderCommands } =
+        yield* twoPrograms("several-leave");
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const viewer = yield* attachTo(service, "blender", true, true);
+          yield* viewer.input({ type: "takeControl", takeOver: false });
+          yield* controller(viewer).pipe(Effect.repeat({ until: (c) => c === "you" }));
+          // Holds a key as the pane switches away.
+          yield* viewer.input({ type: "key", code: 30, pressed: true });
+          yield* untilCapture("blender", "resume");
+        }),
+      );
+      const steps = () =>
+        blenderCommands().flatMap((command) =>
+          command.type === "pause"
+            ? ["pause"]
+            : "pressed" in command && command.type === "key" && command.pressed === false
+              ? ["released"]
+              : [],
+        );
+      yield* fileAppears(dir, "", () => steps().includes("released"));
+      // The switch's next program can take the encoder at once: Blender let it go first.
+      expect(steps().slice(-2)).toEqual(["pause", "released"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("says software encode once the hardware encoder refuses a session", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad } = yield* twoPrograms(
+        "several-software",
+        { refusedOnResume: true },
+      );
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      const viewer = yield* attachTo(service, "fakecad");
+      const stats = yield* nextMessage(viewer, "stats").pipe(
+        Effect.repeat({ until: (message) => message.softwareEncode === true }),
+      );
+      expect(stats).toMatchObject({ encoder: "x264enc", softwareEncode: true });
+      const shown = yield* awaitState((state) => {
+        const other = state.status === "running" ? state.others?.[0] : undefined;
+        return other?.status === "running" && other.softwareEncode === true;
+      });
+      // Only the program whose encoder refused says so.
+      expect(shown.status === "running" && shown.softwareEncode).toBeFalsy();
+    }).pipe(Effect.scoped),
+  );
 });
 
 shared("An agent's screenshots and input", (it) => {
@@ -16011,6 +16407,17 @@ shared("An agent's screenshots and input", (it) => {
       // Refused until T3 stops trying: the window never filled the display.
       const failed = yield* service.screenshot(target).pipe(Effect.flip);
       expect(failed.reason).toBe("displayNotReady");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("tries a capture again while the program's window is still filling the display", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning } = yield* fakecad("agent-screenshot-retry", {
+        capture: "failsFirst",
+      });
+      yield* openRunning;
+      expect(yield* service.screenshot(target)).toMatchObject({ width: 1280, height: 720 });
+      expect(frameFiles(dir)).toHaveLength(1);
     }).pipe(Effect.scoped),
   );
 
@@ -16078,6 +16485,24 @@ shared("An agent's screenshots and input", (it) => {
         // The frame it answers is captured after everything it sent.
         expect(commands().at(-1)?.type).toBe("captureFrame");
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("sends nothing when a character can't be typed", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, commands } = yield* fakecad("agent-input-refused", {});
+      yield* openRunning;
+      const error = yield* service
+        .input({
+          ...target,
+          actions: [
+            { type: "click", x: 1, y: 1 },
+            { type: "type", text: "né" },
+          ],
+        })
+        .pipe(Effect.flip);
+      expect(error).toMatchObject({ reason: "inputUnsupported", key: "é" });
+      expect(commands().filter((command) => INPUT.has(command.type))).toEqual([]);
+    }).pipe(Effect.scoped),
   );
 
   it.effect(
@@ -16203,6 +16628,27 @@ shared("An agent's program tools", (it) => {
       ]);
       const refused = yield* programs.screenshot(call).pipe(Effect.flip);
       expect(refused.reason).toContain('"Allow agents" for FakeCAD');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("name the profile of a copy a program left", () =>
+    Effect.gen(function* () {
+      const { dir, programs, openRunning, awaitStatus, answer } = yield* fakecad(
+        "agent-tools-kept",
+        {},
+      );
+      yield* openRunning;
+      answer("crash");
+      yield* awaitStatus("crashed");
+      expect((yield* programs.status(call)).programs).toEqual([
+        {
+          profile: "fakecad",
+          role: "working",
+          status: "crashed",
+          file: NodePath.join(dir, "drawing.fcad"),
+          recovery: false,
+        },
+      ]);
     }).pipe(Effect.scoped),
   );
 
@@ -16449,6 +16895,21 @@ shared("Memory budgets", (it) => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("Move into T3 is never asked about memory", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({ short: SHORT });
+      const { service } = yield* fakecad("budget-move", {}, FAKECAD, {
+        budgets: budgets.service,
+      });
+      const moved = yield* service
+        .open({ threadId, relativePath: "drawing.fcad", desktop: "move" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedProgram.MemoryCheck, "ask"), Effect.flip);
+      // No desktop Blender has it here, so the Move stops; never on memory.
+      expect(moved.reason).not.toBe("notEnoughMemory");
+      expect(budgets.reserved).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("an open let through to join a running program never starts one", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({});
@@ -16505,6 +16966,48 @@ shared("Memory budgets", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("a program that quits while a person's open expected to reuse it is reserved for", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      let armed = false;
+      const reached = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { service, awaitState, awaitStatus } = yield* fakecad(
+        "budget-reuse-gone",
+        { close: "exits" },
+        FAKECAD,
+        {
+          budgets: budgets.service,
+          beforeThreadLookup: () =>
+            armed
+              ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(release)))
+              : Effect.void,
+        },
+      );
+      const ask = Effect.provideService(HostedProgram.MemoryCheck, "ask");
+      yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(ask);
+      yield* awaitState((state) => state.status === "running");
+      // Opened again while it runs: expected to reuse it, so nothing is reserved yet.
+      armed = true;
+      const again = yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(ask, Effect.forkScoped);
+      yield* Deferred.await(reached);
+      armed = false;
+      // It quits while that open prepares: the launch refuses to start one unreserved, and the
+      // open starts it again on memory reserved first.
+      yield* service.quit({ threadId, save: false });
+      yield* awaitStatus("stopped");
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(again);
+      yield* awaitState((state) => state.status === "running");
+      expect(budgets.reserved).toHaveLength(2);
+      expect(budgets.tracked.map((program) => program.id)).toEqual(budgets.reserved);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("an agent's open admitted before its thread settled never starts after", () =>
     Effect.gen(function* () {
       const { service, dir } = yield* fakecad("budget-ended", {});
@@ -16531,6 +17034,32 @@ shared("Memory budgets", (it) => {
         opened: "direct",
       });
       yield* awaitState((state) => state.status === "running");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("an agent's admitted open holds its admitted place, so it counts once", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({ admitAtOnce: true });
+      const { programs, awaitState } = yield* fakecad("budget-agent", {}, FAKECAD, {
+        threadSettled: false,
+        budgets: budgets.service,
+      });
+      expect(yield* programs.open(budgetCall)).toMatchObject({
+        profile: "fakecad",
+        opened: "direct",
+      });
+      yield* awaitState((state) => state.status === "running");
+      // The program's own hold takes over the place its open was admitted under.
+      expect(budgets.tracked.map((program) => program.id)).toEqual(budgets.admitted);
+      const status = yield* programs.status({ threadId, session: "session-1" });
+      expect(status.programs).toMatchObject([
+        {
+          profile: "fakecad",
+          status: "running",
+          memoryBytes: 300 * 1024 ** 2,
+          gpuMemoryBytes: 64 * 1024 ** 2,
+        },
+      ]);
     }).pipe(Effect.scoped),
   );
 
@@ -16598,6 +17127,27 @@ shared("Memory budgets", (it) => {
       expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
       yield* allowAgents(FAKECAD.id, true);
       expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("a wait goes once its profile would run another program, so a retry queues fresh", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      const { programs, moveProgram, dir } = yield* fakecad("budget-moved", {}, FAKECAD, {
+        threadSettled: false,
+        budgets: budgets.service,
+        waitTimings: WAIT,
+      });
+      yield* programs.open(budgetCall).pipe(Effect.forkScoped);
+      yield* budgets.waitingSeen;
+      moveProgram();
+      yield* TestClock.adjust(WAIT.recheck);
+      yield* TestClock.adjust("1 millis");
+      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+      yield* budgets.admit;
+      yield* TestClock.adjust("1 millis");
+      expect(budgets.tracked).toEqual([]);
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
@@ -16776,5 +17326,24 @@ shared("An agent's program tools, round three", (it) => {
       yield* presses.releaseAll(write);
       expect(written).toEqual(["key:true", "key:false"]);
     }),
+  );
+
+  it.effect("give a close waiting behind an agent's input its whole answer window", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, ended } = yield* fakecad("agent-r3-close", {
+        close: "exits",
+      });
+      yield* openRunning;
+      const drag = { type: "drag", from: { x: 0, y: 0 }, to: { x: 50, y: 50 } } as const;
+      // Longer than the 400 ms answer window: five drags, then the settle and a frame.
+      const dragging = yield* service
+        .input({ threadId, profile: "fakecad", actions: [drag, drag, drag, drag, drag] })
+        .pipe(Effect.forkScoped);
+      yield* awaitState((state) => state.status === "running" && state.agentActing === true);
+      yield* service.quit({ threadId, save: false });
+      yield* Fiber.join(dragging).pipe(Effect.ignore);
+      yield* awaitState((state) => state.status === "stopped");
+      expect(ended()).toBe("closed");
+    }).pipe(Effect.scoped),
   );
 });
