@@ -1,13 +1,31 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the test watches the project folder the host made.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import {
+  CommandId,
   ProjectId,
   ProviderInstanceId,
   RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
+import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
+import { makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
+import * as GitManager from "../git/GitManager.ts";
+import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
+import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
+import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import type * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadSettlementService from "./ThreadSettlementService.ts";
 
@@ -432,4 +450,122 @@ describe("worktreeUsedByOtherThread", () => {
     const archivedParent = sibling("archived-parent", { archivedAt: at(-1) });
     expect(used([childOf(archivedParent.id)], [archivedParent])).toBe(false);
   });
+});
+
+/** Waits until `file`, in `dir`, is gone; the watch starts before the first look. */
+const fileGone = (dir: string, file: string) =>
+  Effect.promise(
+    () =>
+      new Promise<void>((resolve) => {
+        const check = () => {
+          if (NodeFS.existsSync(file)) return;
+          watcher.close();
+          resolve();
+        };
+        const watcher = NodeFS.watch(dir, check);
+        check();
+      }),
+  );
+
+describe("ThreadSettlementServiceV2 and hosted programs", () => {
+  it.live(
+    "closes the hosted Blender of a thread that settles, is archived or is deleted, and forgets a deleted one's copies",
+    () =>
+      Effect.gen(function* () {
+        const settled = ThreadId.make("thread-blender-settled");
+        const archived = ThreadId.make("thread-blender-archived");
+        const deleted = ThreadId.make("thread-blender-deleted");
+        const host = yield* makeHostedProgramHost(settled);
+        yield* host.createThread(archived);
+        yield* host.createThread(deleted);
+        // The server's own settlement, over the same services the host runs.
+        const settlement = yield* ThreadSettlementService.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(PendingSettleScripts.layer, GitManager.layer).pipe(
+              Layer.provideMerge(
+                PullRequestService.layer.pipe(
+                  Layer.provideMerge(
+                    Layer.mergeAll(
+                      PullRequestProviderRegistry.layer,
+                      PullRequestReadCache.layer,
+                      PullRequestFilesViewed.layer,
+                      SourceControlRateLimit.layer,
+                    ),
+                  ),
+                ),
+              ),
+              Layer.provideMerge(Layer.succeedContext(host.context)),
+              // Only a thread with a pull request reads its host.
+              Layer.provide(FetchHttpClient.layer),
+            ),
+          ),
+        );
+        yield* settlement.start();
+        // Running from the start, as on the server: it hears only events after it subscribes.
+        yield* settlement.drain;
+        const threads = [
+          [settled, "cube.blend"],
+          [archived, "other.blend"],
+          [deleted, "scene.blend"],
+        ] as const;
+        // Each thread works in a copy of its own file, with that file's master open too.
+        const copies = new Map<ThreadId, string>();
+        for (const [threadId, file] of threads) {
+          yield* host.service.open({ threadId, relativePath: file, workingCopy: true });
+          const running = yield* host.service.threadState(threadId).pipe(
+            Stream.filter((state) => state.status === "running"),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          if (running.status === "running") copies.set(threadId, running.relativePath);
+          yield* host.service.openMaster({ threadId, relativePath: file });
+          yield* host.service.masterState(threadId).pipe(
+            Stream.filter((state) => state.status === "running"),
+            Stream.runHead,
+          );
+        }
+
+        const deletedCopy = NodePath.join(host.workspace, copies.get(deleted)!);
+        expect(NodeFS.existsSync(deletedCopy)).toBe(true);
+
+        const command = (
+          type: "thread.settle" | "thread.archive" | "thread.delete",
+          threadId: ThreadId,
+        ) =>
+          host.orchestrator.dispatch({
+            type,
+            commandId: CommandId.make(`command:settlement:${type}:${threadId}`),
+            threadId,
+          });
+        yield* command("thread.archive", archived);
+        yield* command("thread.settle", settled);
+        yield* command("thread.delete", deleted);
+
+        for (const [threadId] of threads) {
+          yield* host.service.threadState(threadId).pipe(
+            Stream.filter((state) => state.status === "stopped"),
+            Stream.runHead,
+          );
+          // A master Blender quits once the last thread using it settles.
+          yield* host.service.masterState(threadId).pipe(
+            Stream.filter((state) => state.status === "none"),
+            Stream.runHead,
+          );
+        }
+        // Settled and archived threads come back with their copies, held out of the project.
+        const heldThreads = host.service.heldCopies.pipe(
+          Stream.map((list) => list.map((copy) => copy.threadId).toSorted()),
+        );
+        yield* heldThreads.pipe(
+          Stream.filter((held) => held.includes(archived) && held.includes(settled)),
+          Stream.runHead,
+        );
+        // A deleted thread's copy goes from the project too, which nothing could show again.
+        yield* fileGone(host.workspace, deletedCopy);
+        expect(Option.getOrThrow(yield* Stream.runHead(heldThreads))).toEqual([archived, settled]);
+        expect(NodeFS.readdirSync(host.workspace).filter((name) => name.includes(".wip-"))).toEqual(
+          [],
+        );
+      }).pipe(Effect.scoped),
+  );
 });
