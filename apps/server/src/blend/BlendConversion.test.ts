@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -65,7 +66,7 @@ const standIn = Effect.gen(function* () {
   }
   const { O_RDONLY, O_WRONLY, O_NONBLOCK } = NodeFS.constants;
   /** Each line the stand-in writes to `pipe`, as it arrives. */
-  const lines = (pipe: string) =>
+  const nextLine = (pipe: string) =>
     Effect.acquireRelease(
       Effect.gen(function* () {
         const heard = yield* Queue.unbounded<void>();
@@ -87,8 +88,8 @@ const standIn = Effect.gen(function* () {
           NodeFS.closeSync(held);
         }),
     ).pipe(Effect.map(({ heard }) => Queue.take(heard)));
-  const started = yield* lines("started");
-  const stopped = yield* lines("stopped");
+  const started = yield* nextLine("started");
+  const stopped = yield* nextLine("stopped");
   // A reader held open lets the write end open at once. Closing the write end ends any wait.
   const release = yield* Effect.acquireRelease(
     Effect.sync(() => {
@@ -305,6 +306,8 @@ const touchFile = (file: string, at: number) =>
     fileSystem.utimes(file, at / 1000, at / 1000),
   );
 
+// it.effect, not it.live: time limits are reached by moving the TestClock, while the stand-in's
+// processes run in real time and are waited on through its pipes, never by time.
 describe("BlendConversion", () => {
   it.effect(
     "converts one file at a time; waiting files hear their place and can be cancelled",
@@ -404,15 +407,27 @@ describe("BlendConversion", () => {
           return seen.at(-1);
         }).pipe(Effect.provide(layerFor(options)));
 
-      // Past its time limit, Blender is stopped.
+      // A first conversion gets a minute: just inside it, it still finishes; at it, Blender stops.
+      const firstTry = Duration.minutes(1);
+      const releasable = yield* blender.script(
+        [SAY_STARTED, WAIT_FOR_RELEASE, WRITE_GLB].join("\n"),
+      );
+      expect(
+        yield* lastStatus(
+          { blender: releasable },
+          input,
+          blender.started.pipe(
+            Effect.andThen(TestClock.adjust(Duration.millis(Duration.toMillis(firstTry) - 1))),
+            Effect.andThen(blender.release),
+          ),
+        ),
+      ).toMatchObject({ status: "ready" });
       const hangs = yield* blender.script([SAY_STARTED, "exec sleep 600"].join("\n"));
       expect(
         yield* lastStatus(
           { blender: hangs },
           input,
-          blender.started.pipe(
-            Effect.andThen(TestClock.adjust(BlendConversion.CONVERSION_TIME_LIMIT)),
-          ),
+          blender.started.pipe(Effect.andThen(TestClock.adjust(firstTry))),
         ),
       ).toEqual({ status: "slow" });
       const fails = yield* blender.script('echo "Error: no exporter" >&2; exit 1');
@@ -420,7 +435,7 @@ describe("BlendConversion", () => {
         status: "failed",
         log: "Error: no exporter",
       });
-      expect(yield* blender.runs).toHaveLength(2);
+      expect(yield* blender.runs).toHaveLength(3);
 
       // None of these runs Blender.
       const converts = yield* blender.script(WRITE_GLB);
@@ -453,7 +468,7 @@ describe("BlendConversion", () => {
       expect(watched, "a watch of a file it can't convert").toEqual([
         { status: "unavailable", reason: "noBlender" },
       ]);
-      expect(yield* blender.runs).toHaveLength(2);
+      expect(yield* blender.runs).toHaveLength(3);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -819,6 +834,7 @@ bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(main)})
             BLENDER_USER_CONFIG: expect.stringContaining(cacheDir),
           });
           expect(env.T3CODE_HOME, "no T3 variables").toBeUndefined();
+          expect(env.HOME, "nothing else of the server's environment").toBeUndefined();
           expect(
             NodeFS.readFileSync(noted("cwd"), "utf8"),
             "its private folder, never the file's",
