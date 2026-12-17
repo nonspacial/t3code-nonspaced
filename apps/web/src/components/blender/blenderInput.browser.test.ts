@@ -157,12 +157,12 @@ it("leaves no key or button held in the program: not the click that took control
     { type: "button", button: 273, pressed: false },
   ]);
 
-  // Letting go releases what is still held, once.
+  // Losing control (the pane disposes the input) releases what is still held, once.
   key(stream.surface, "keydown", { code: "ControlLeft" });
   pointer(stream.canvas, "pointerdown", { ...at, button: 0, buttons: 1 });
   stream.sent.length = 0;
-  stream.input.releaseAll();
-  stream.input.releaseAll();
+  stream.input.dispose();
+  stream.input.dispose();
   expect(stream.sent).toEqual([
     { type: "key", code: 29, pressed: false },
     { type: "button", button: 272, pressed: false },
