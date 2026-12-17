@@ -642,6 +642,55 @@ describe("heavy_run", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "only asks a run to stop when cancelled, even where the queue can't list it, and refuses another thread's",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* workspace;
+        const sends: Array<Sent> = [];
+        const watch = yield* watching;
+        // No systemd scopes: nothing is queued, and only the server that started a run sees it.
+        const machine = yield* Machine.make(
+          (run) => Queue.offer(watch, { kind: "launched", run }),
+          { scopes: false },
+        );
+        yield* Effect.gen(function* () {
+          const queue = yield* HeavyRunQueue.HeavyRunQueue;
+          yield* holdMemory(machine, watch, {
+            usedBytes: 2 * GiB,
+            budgetBytes: 4 * GiB,
+            free: 90 * GiB,
+          });
+          const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
+          const run = yield* untilLaunched(watch);
+          yield* TestClock.adjust("31 seconds");
+          expect(structured(yield* Fiber.join(pending)).status).toBe("running");
+          expect((yield* queue.status).running).toEqual([]);
+
+          // Another thread's run is running here too, and is not this thread's to cancel.
+          const refused = yield* call({ cancel: "other1" });
+          expect(refused.isError).toBe(true);
+          expect(JSON.stringify(refused.content)).toContain("no waiting or running heavy run");
+
+          const cancelled = yield* call({ cancel: run.id });
+          expect(structured(cancelled)).toMatchObject({
+            id: run.id,
+            status: "running",
+            next: "Cancel requested. T3 sends this run's result to this thread once it has stopped.",
+          });
+          yield* untilForgotten(watch, run.id);
+          // Stopped, and how it ended goes to the thread, once; the other thread's run goes on.
+          expect(yield* Deferred.await(run.exit)).toBe(143);
+          expect(sends.map((send) => send.text)).toEqual([
+            expect.stringContaining(
+              `heavy_run ${run.id} (make check) was cancelled (exit code 143)`,
+            ),
+          ]);
+          expect(machine.dead.has(machine.runs.get("heavy/other1")!.pid)).toBe(false);
+        }).pipe(Effect.scoped, Effect.provide(serverLayer({ root, machine, sends, watch })));
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("lets a thread in Plan mode, or below Full access, cancel its own run", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
