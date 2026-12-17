@@ -18,6 +18,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -189,14 +190,19 @@ const server = (
  * process outside the test writes: what T3 does is waited on.
  */
 const written = (root: string, check: () => boolean) =>
-  Effect.callback<void>((resume) => {
+  Effect.gen(function* () {
+    const held = yield* Deferred.make<void>();
+    const look = () => {
+      if (check()) Deferred.doneUnsafe(held, Effect.void);
+    };
     // Watching before the first look, so no change between the two goes unseen.
-    const watcher = NodeFS.watch(root, { recursive: true }, () => {
-      if (check()) resume(Effect.void);
-    });
-    if (check()) resume(Effect.void);
-    return Effect.sync(() => watcher.close());
-  });
+    yield* Effect.acquireRelease(
+      Effect.sync(() => NodeFS.watch(root, { recursive: true }, look)),
+      (watcher) => Effect.sync(() => watcher.close()),
+    );
+    look();
+    yield* Deferred.await(held);
+  }).pipe(Effect.scoped);
 
 /** A server of another process on a machine it finds without scopes, such as a sandboxed one. */
 const scopelessHost = Layer.effect(
