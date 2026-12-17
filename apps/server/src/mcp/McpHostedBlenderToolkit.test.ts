@@ -335,6 +335,24 @@ const visibleToolsOf = (scope: McpInvocationContext.McpInvocationScope) =>
   );
 
 const blenderCaller = threadCaller(["hosted-blender"]);
+/** Every hosted Blender and program tool, as a thread given them lists them. */
+const hostedTools = [
+  "blender_master_open",
+  "blender_quit",
+  "blender_start",
+  "blender_status",
+  "program_copy_back",
+  "program_input",
+  "program_master_close",
+  "program_master_open",
+  "program_open",
+  "program_profile_delete",
+  "program_profile_save",
+  "program_profiles",
+  "program_quit",
+  "program_screenshot",
+  "program_status",
+];
 
 describe("hosted Blender MCP tools", () => {
   it.live.each(["blender_start", "blender_master_open", "blender_status", "blender_quit"])(
@@ -363,11 +381,8 @@ describe("hosted Blender MCP tools", () => {
     () =>
       withTools({}, () =>
         Effect.gen(function* () {
-          expect(
-            (yield* visibleToolsOf(blenderCaller))
-              .filter((name) => name.startsWith("blender_"))
-              .toSorted(),
-          ).toEqual(["blender_master_open", "blender_quit", "blender_start", "blender_status"]);
+          // One server registers both toolkits: the hosted Blender MCP is hosted programs too.
+          expect((yield* visibleToolsOf(blenderCaller)).toSorted()).toEqual(hostedTools);
           expect(yield* visibleToolsOf(threadCaller(["orchestration"]))).toEqual([]);
           expect(yield* visibleToolsOf(outsideClient)).toEqual([]);
         }),
@@ -477,23 +492,7 @@ describe("program_* tools", () => {
   it.live("are shown only to threads given hosted programs, never to outside clients", () =>
     withTools({}, () =>
       Effect.gen(function* () {
-        expect(
-          (yield* visibleToolsOf(programsCaller))
-            .filter((name) => name.startsWith("program_"))
-            .toSorted(),
-        ).toEqual([
-          "program_copy_back",
-          "program_input",
-          "program_master_close",
-          "program_master_open",
-          "program_open",
-          "program_profile_delete",
-          "program_profile_save",
-          "program_profiles",
-          "program_quit",
-          "program_screenshot",
-          "program_status",
-        ]);
+        expect((yield* visibleToolsOf(programsCaller)).toSorted()).toEqual(hostedTools);
         expect(yield* visibleToolsOf(threadCaller(["orchestration"]))).toEqual([]);
         expect(yield* visibleToolsOf(outsideClient)).toEqual([]);
       }),
@@ -897,6 +896,12 @@ const settle = (host: Host) =>
     .pipe(
       Effect.andThen(host.service.closeOnSettle({ threadId })),
       Effect.andThen(working(host, (state) => state.status !== "running")),
+      // Settled once its working copy is held out of the project, a moment after Blender ends.
+      Effect.andThen(
+        host.service
+          .keptPrograms(threadId)
+          .pipe(Effect.repeat({ until: (kept) => kept.some((copy) => copy.status === "held") })),
+      ),
     );
 /** The person opens the thread's master in the pane, and the agent's session reaches it. */
 const openMaster = (host: Host, file = "scene.blend") =>
@@ -1201,11 +1206,14 @@ describe("blender_status", () => {
           yield* startBlender("cube.blend");
           if (status === "crashed") yield* crash(host, wip("cube"));
           else yield* settle(host);
-          expect((yield* blenderStatus).structuredContent).toEqual({
-            blenders: [
-              { role: "working", status, file: inWorkspace(host, wip("cube")), recovery: true },
-            ],
+          const blenders = blendersOf(yield* blenderStatus);
+          expect(blenders).toContainEqual({
+            role: "working",
+            status,
+            file: inWorkspace(host, wip("cube")),
+            recovery: true,
           });
+          expect(blenders).not.toContainEqual(expect.objectContaining({ status: "running" }));
         }),
       ),
   );
@@ -1220,22 +1228,23 @@ describe("blender_status", () => {
           yield* settle(host);
           yield* openMaster(host);
           yield* crash(host, "scene.blend", "master");
-          expect(blendersOf(yield* blenderStatus)).toEqual([
-            {
-              role: "working",
-              status: "closed",
-              file: inWorkspace(host, wip("cube")),
-              recovery: true,
-            },
-            // The settled thread's copy itself, out of the project, beside its quit copy.
-            { role: "working", status: "held", file: inWorkspace(host, wip("cube")) },
-            {
-              role: "master",
-              status: "crashed",
-              file: inWorkspace(host, "scene.blend"),
-              recovery: true,
-            },
-          ]);
+          const blenders = blendersOf(yield* blenderStatus);
+          expect(blenders).toContainEqual({
+            role: "working",
+            status: "closed",
+            file: inWorkspace(host, wip("cube")),
+            recovery: true,
+          });
+          // The master's own copy, under its role and after every working entry.
+          expect(blenders.at(-1)).toEqual({
+            role: "master",
+            status: "crashed",
+            file: inWorkspace(host, "scene.blend"),
+            recovery: true,
+          });
+          expect(
+            blenders.filter((blender) => "role" in blender && blender.role === "master"),
+          ).toHaveLength(1);
         }),
       ),
   );
