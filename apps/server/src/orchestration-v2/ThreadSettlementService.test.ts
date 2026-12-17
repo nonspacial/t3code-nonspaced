@@ -1,8 +1,5 @@
-// oxlint-disable effecttsgo/node-builtin-import -- the test watches the project folder the host made.
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
-
-import { describe, expect, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
   ProjectId,
@@ -13,10 +10,15 @@ import {
 } from "@t3tools/contracts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as Stream from "effect/Stream";
 
 import { makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
@@ -452,20 +454,18 @@ describe("worktreeUsedByOtherThread", () => {
   });
 });
 
-/** Waits until `file`, in `dir`, is gone; the watch starts before the first look. */
-const fileGone = (dir: string, file: string) =>
-  Effect.promise(
-    () =>
-      new Promise<void>((resolve) => {
-        const check = () => {
-          if (NodeFS.existsSync(file)) return;
-          watcher.close();
-          resolve();
-        };
-        const watcher = NodeFS.watch(dir, check);
-        check();
-      }),
+/** Waits until `file`, in `dir`, is gone; it looks only once the watch is set up, so none is missed. */
+const fileGone = Effect.fn("fileGone")(function* (dir: string, file: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const ready = yield* Deferred.make<void>();
+  const watched = fileSystem
+    .watch(dir, { onReady: () => Deferred.doneUnsafe(ready, Exit.void) })
+    .pipe(Stream.as(undefined));
+  yield* Stream.merge(Stream.fromEffect(Deferred.await(ready)), watched).pipe(
+    Stream.filterEffect(() => fileSystem.exists(file).pipe(Effect.map((exists) => !exists))),
+    Stream.runHead,
   );
+});
 
 describe("ThreadSettlementServiceV2 and hosted programs", () => {
   it.live(
@@ -478,7 +478,6 @@ describe("ThreadSettlementServiceV2 and hosted programs", () => {
         const host = yield* makeHostedProgramHost(settled);
         yield* host.createThread(archived);
         yield* host.createThread(deleted);
-        // The server's own settlement, over the same services the host runs.
         const settlement = yield* ThreadSettlementService.make.pipe(
           Effect.provide(
             Layer.mergeAll(PendingSettleScripts.layer, GitManager.layer).pipe(
@@ -501,7 +500,6 @@ describe("ThreadSettlementServiceV2 and hosted programs", () => {
           ),
         );
         yield* settlement.start();
-        // Running from the start, as on the server: it hears only events after it subscribes.
         yield* settlement.drain;
         const threads = [
           [settled, "cube.blend"],
@@ -512,12 +510,13 @@ describe("ThreadSettlementServiceV2 and hosted programs", () => {
         const copies = new Map<ThreadId, string>();
         for (const [threadId, file] of threads) {
           yield* host.service.open({ threadId, relativePath: file, workingCopy: true });
-          const running = yield* host.service.threadState(threadId).pipe(
-            Stream.filter((state) => state.status === "running"),
+          const copy = yield* host.service.threadState(threadId).pipe(
+            Stream.map((state) => (state.status === "running" ? state.relativePath : undefined)),
+            Stream.filter(Predicate.isNotUndefined),
             Stream.runHead,
             Effect.map(Option.getOrThrow),
           );
-          if (running.status === "running") copies.set(threadId, running.relativePath);
+          copies.set(threadId, copy);
           yield* host.service.openMaster({ threadId, relativePath: file });
           yield* host.service.masterState(threadId).pipe(
             Stream.filter((state) => state.status === "running"),
@@ -525,8 +524,12 @@ describe("ThreadSettlementServiceV2 and hosted programs", () => {
           );
         }
 
-        const deletedCopy = NodePath.join(host.workspace, copies.get(deleted)!);
-        expect(NodeFS.existsSync(deletedCopy)).toBe(true);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const deletedCopyName = copies.get(deleted);
+        assert.isDefined(deletedCopyName);
+        const deletedCopy = path.join(host.workspace, deletedCopyName);
+        expect(yield* fileSystem.exists(deletedCopy)).toBe(true);
 
         const command = (
           type: "thread.settle" | "thread.archive" | "thread.delete",
@@ -563,9 +566,11 @@ describe("ThreadSettlementServiceV2 and hosted programs", () => {
         // A deleted thread's copy goes from the project too, which nothing could show again.
         yield* fileGone(host.workspace, deletedCopy);
         expect(Option.getOrThrow(yield* Stream.runHead(heldThreads))).toEqual([archived, settled]);
-        expect(NodeFS.readdirSync(host.workspace).filter((name) => name.includes(".wip-"))).toEqual(
-          [],
-        );
-      }).pipe(Effect.scoped),
+        expect(
+          (yield* fileSystem.readDirectory(host.workspace)).filter((name) =>
+            name.includes(".wip-"),
+          ),
+        ).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

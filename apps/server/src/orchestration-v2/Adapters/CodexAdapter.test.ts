@@ -985,7 +985,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       const unloads = () =>
         controller.requests().filter((request) => request.method === "thread/unsubscribe").length;
       // Approval-required and auto both ask, so only crossing full access reloads.
-      const reloadsAfter: Array<number> = [];
+      const unloadsAfterTurn: Array<number> = [];
       for (const runtimeMode of [
         "full-access",
         "approval-required",
@@ -993,9 +993,9 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         "full-access",
       ] as const) {
         yield* thread.turn("Edit the hero.", { runtimePolicy: { runtimeMode } });
-        reloadsAfter.push(unloads());
+        unloadsAfterTurn.push(unloads());
       }
-      assert.deepEqual(reloadsAfter, [0, 1, 1, 2]);
+      assert.deepEqual(unloadsAfterTurn, [0, 1, 1, 2]);
       assert.deepEqual(loads(), [
         { threadId: nativeThreadId(), blender: blenderApprovalsOf("approval-required") },
         { threadId: nativeThreadId(), blender: blenderApprovalsOf("full-access") },
