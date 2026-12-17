@@ -23,7 +23,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Stream from "effect/Stream";
 
 import * as HostedBlenderHost from "../../testkit/HostedBlenderHost.ts";
-import { layerHostedProgramServices } from "../../testkit/HostedProgramServices.ts";
+import { makeHostedProgramServices } from "../../testkit/HostedProgramServices.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -82,7 +82,8 @@ const workspace = Effect.fnUntraced(function* (
   options.kept?.(NodePath.join(stateDir, "userdata", "hosted-programs", "blender"), threadId);
   const files = (options.fileSystem ?? ((same) => same))(Context.get(base, FileSystem.FileSystem));
   const hosted = yield* Layer.build(
-    layerHostedProgramServices.pipe(
+    // Setup reads the fake host's /etc and /dev, not this machine's.
+    makeHostedProgramServices({ systemRoot: host.root }).pipe(
       Layer.provideMerge(ServerConfig.layerTest(root, stateDir)),
       // The fake host: its Blender on PATH, and the helper where a build would point.
       Layer.provide(
