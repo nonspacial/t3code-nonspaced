@@ -141,10 +141,6 @@ it.live("serves each profile's program on its own route, and only Blender on the
   Effect.gen(function* () {
     const host = yield* makeHostedProgramHost(threadId);
     const connect = yield* streamServer(host.service);
-    // Nothing runs yet: the thread's route closes with the stopped code.
-    const before = yield* connect([AuthOrchestrationReadScope]);
-    expect(yield* before.closed).toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
-
     yield* host.service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
     yield* host.service.threadState(threadId).pipe(
       Stream.filter((state) => state.status === "running"),
@@ -169,6 +165,15 @@ it.live("serves each profile's program on its own route, and only Blender on the
       const viewer = yield* connect([AuthOrchestrationReadScope], unknown);
       expect(yield* viewer.closed, unknown).not.toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
     }
+  }).pipe(Effect.scoped),
+);
+
+it.live("closes with the stopped code when the thread has no hosted Blender", () =>
+  Effect.gen(function* () {
+    const host = yield* makeHostedProgramHost(threadId);
+    const connect = yield* streamServer(host.service);
+    const viewer = yield* connect([AuthOrchestrationReadScope]);
+    expect(yield* viewer.closed).toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
   }).pipe(Effect.scoped),
 );
 

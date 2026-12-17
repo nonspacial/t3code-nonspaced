@@ -1,12 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the stand-in tools are written and read synchronously.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import {
   CommandId,
-  type HostedProgramProfile,
   type HostedProgramProfileId,
   ProjectId,
   ProviderInstanceId,
@@ -15,24 +13,30 @@ import {
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@t3tools/shared/Net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import { ChildProcessSpawner } from "effect/process";
 
+import * as DesktopBlender from "../src/hostedProgram/DesktopBlender.ts";
 import * as HostedBlenderAgents from "../src/hostedProgram/HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "../src/hostedProgram/HostedBlenderSetup.ts";
 import * as HostedProgram from "../src/hostedProgram/HostedProgram.ts";
+import * as HostedProgramProfileConfirmations from "../src/hostedProgram/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramProfiles from "../src/hostedProgram/HostedProgramProfiles.ts";
+import * as HostedProgramSetup from "../src/hostedProgram/HostedProgramSetup.ts";
 import * as ProgramMcpProxy from "../src/hostedProgram/ProgramMcpProxy.ts";
-import { BLENDER_PROFILE } from "../src/hostedProgram/blenderProfile.ts";
-import { AgentProfiles, layerAgentProfiles } from "../src/hostedProgram/profileRoute.ts";
+import { AgentProfiles } from "../src/hostedProgram/profileRoute.ts";
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../src/project/ProjectService.ts";
 import * as ServerSettings from "../src/serverSettings.ts";
-import { layerHostedProgramServices } from "./HostedProgramServices.ts";
+import { makeFakeBlenderHost, script, tempDir } from "./HostedBlenderHost.ts";
+import { makeHostedProgramServices } from "./HostedProgramServices.ts";
 import { makeMcpTestBaseLayer } from "./McpToolkitSupport.ts";
 
 /**
@@ -143,15 +147,7 @@ const python = NodeChildProcess.execFileSync("sh", ["-c", "command -v python3"],
   encoding: "utf8",
 }).trim();
 
-const script = (file: string, body: string) => {
-  NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
-  NodeFS.writeFileSync(file, body, { mode: 0o755 });
-  return file;
-};
-
 export interface HostedProgramHostOptions {
-  /** The profiles agents may open; Blender's alone by default. */
-  readonly profiles?: ReadonlyArray<HostedProgramProfile>;
   /** Profiles whose "Allow agents" is on; Blender's by default. */
   readonly allowAgents?: ReadonlyArray<HostedProgramProfileId>;
   /** Blender Lab's `blender-mcp` as setup finds it, by its path; none by default. */
@@ -177,24 +173,16 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.make")(func
   threadId: ThreadId,
   options: HostedProgramHostOptions = {},
 ) {
-  const dir = yield* Effect.acquireRelease(
-    Effect.sync(() =>
-      NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-hosted-host-"))),
-    ),
-    (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
-  );
-  const bin = NodePath.join(dir, "bin");
+  const dir = yield* tempDir("t3-hosted-host-");
+  // Hosted Blender's setup host: Blender 5.0.1, labwc and GStreamer on its PATH.
+  const { bin, blender } = makeFakeBlenderHost(dir);
   const workspace = NodePath.join(dir, "workspace");
   const standIn = NodePath.join(dir, "stand-in");
-  for (const folder of [bin, workspace, standIn]) NodeFS.mkdirSync(folder, { recursive: true });
-  script(NodePath.join(bin, "labwc"), '#!/bin/sh\necho "labwc 0.9.2 (+xwayland)"\n');
-  script(
-    NodePath.join(bin, "gst-inspect-1.0"),
-    '#!/bin/sh\necho "gst-inspect-1.0 version 1.26.5"; echo "GStreamer 1.26.5"\n',
-  );
-  const blender = script(NodePath.join(bin, "blender"), '#!/bin/sh\necho "Blender 5.0.1"\n');
-  script(NodePath.join(bin, "fakecad"), "#!/bin/sh\nexit 1\n");
-  const helper = script(NodePath.join(dir, "helper"), `#!${python}\n${STAND_IN_HELPER}`);
+  for (const folder of [workspace, standIn]) NodeFS.mkdirSync(folder, { recursive: true });
+  script(NodePath.join(bin, "fakecad"), "exit 1");
+  // The helper runs programs here, so it is this host's own rather than setup's probe-only one.
+  const helper = NodePath.join(dir, "stand-in-helper");
+  NodeFS.writeFileSync(helper, `#!${python}\n${STAND_IN_HELPER}`, { mode: 0o755 });
   for (const [name, contents] of [
     ["cube.blend", ""],
     ["other.blend", ""],
@@ -214,7 +202,6 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.make")(func
   };
   NodeFS.mkdirSync(NodePath.join(dir, "run"), { mode: 0o700 });
   const allowAgents = options.allowAgents ?? ["blender"];
-  const profiles = options.profiles ?? [BLENDER_PROFILE];
   const base = makeMcpTestBaseLayer({
     baseDir: dir,
     prefix: "t3-hosted-host-state-",
@@ -223,11 +210,11 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.make")(func
       hostedPrograms: {
         enabled: true,
         programs: Object.fromEntries(
-          profiles.map((profile) => [
-            profile.id,
+          [...new Set(["blender", ...allowAgents])].map((id) => [
+            id,
             {
-              allowAgents: allowAgents.includes(profile.id),
-              ...(profile.id === "blender" && options.blenderMcp !== undefined
+              allowAgents: allowAgents.includes(id),
+              ...(id === "blender" && options.blenderMcp !== undefined
                 ? { mcpPath: options.blenderMcp }
                 : {}),
             },
@@ -261,10 +248,33 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.make")(func
       ),
     ),
   ).pipe(Layer.provide(NodeServices.layer));
-  // Setup's readiness reaches the agents service from beside it, as the server wires it.
-  const layer = HostedBlenderAgents.layerFollowSetup.pipe(
-    Layer.provideMerge(layerHostedProgramServices),
-    Layer.provideMerge(layerAgentProfiles(profiles)),
+  // No desktop Blender runs on this host: its add-on's port is one nothing listens on.
+  const desktopBlender = Layer.effect(
+    DesktopBlender.DesktopBlender,
+    Effect.gen(function* () {
+      const net = yield* NetService.NetService;
+      const fileSystem = yield* FileSystem.FileSystem;
+      return DesktopBlender.make({
+        port: yield* net.reserveLoopbackPort().pipe(Effect.orDie),
+        desktopBlenderRunning: Effect.succeed(false),
+        processAlive: () => Effect.succeed(false),
+        saveToken: fileSystem.makeTempDirectoryScoped({ prefix: "t3-move-" }).pipe(
+          Effect.map((folder) => ({
+            path: `${folder}/saved`,
+            written: fileSystem.exists(`${folder}/saved`).pipe(Effect.orElseSucceed(() => false)),
+          })),
+          Effect.orDie,
+        ),
+      });
+    }),
+  ).pipe(Layer.provide(Layer.mergeAll(NetService.layer, NodeServices.layer)));
+  // Setup's readiness reaches the agents service from beside it, as the server wires it; a
+  // person's profile saves are the RPC layer's, as in `server.ts`.
+  const layer = Layer.mergeAll(
+    HostedBlenderAgents.layerFollowSetup,
+    HostedProgramProfileConfirmations.layer.pipe(Layer.provideMerge(HostedProgramSetup.layer)),
+  ).pipe(
+    Layer.provideMerge(makeHostedProgramServices({ desktopBlender })),
     Layer.provideMerge(McpProviderSessions.layer),
     Layer.provideMerge(recording),
     Layer.provideMerge(base),
@@ -314,6 +324,12 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.make")(func
       : [];
   };
   return {
+    /**
+     * Runs `effect` as the server's own fibers do, with its environment: a profile's `find`
+     * resolves against the caller's.
+     */
+    asServer: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.provideService(effect, HostProcess.Environment, environment),
     workspace,
     blender,
     service: Context.get(context, HostedProgram.HostedProgram),
@@ -324,7 +340,14 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.make")(func
     shutdown: Scope.close(serverScope, Exit.void),
     sessions: Context.get(context, McpProviderSessions.McpProviderSessions),
     settings: Context.get(context, ServerSettings.ServerSettingsService),
-    profiles: Context.get(context, AgentProfiles),
+    /** The profiles agents see, as Settings' profiles feed them. */
+    agentProfiles: Context.get(context, AgentProfiles),
+    programProfiles: Context.get(context, HostedProgramProfiles.HostedProgramProfiles),
+    /** A person's profile saves and confirmations. */
+    confirmations: Context.get(
+      context,
+      HostedProgramProfileConfirmations.HostedProgramProfileConfirmations,
+    ),
     orchestrator,
     createThread,
     /** Every process the host started, oldest first; `spawns` has each as it starts. */

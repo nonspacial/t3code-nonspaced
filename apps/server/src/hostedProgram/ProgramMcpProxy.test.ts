@@ -24,13 +24,14 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 
 import { makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
-import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FAKE_PROGRAM_MCP_SOURCE, FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
 import { discoveryEnvironment, openBlenderMcp } from "./blenderMcpStdio.ts";
 import type * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
-import * as ProgramMcpProxy from "./ProgramMcpProxy.ts";
+import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
+import type * as ProgramMcpProxy from "./ProgramMcpProxy.ts";
 
 /**
  * A stand-in for Blender Lab's `blmcp`, as `uv tool install` lays it out: newline-delimited
@@ -954,6 +955,8 @@ const officialAnswers = Effect.fnUntraced(function* (command: string) {
   ]);
 });
 
+type FakecadMcp = NonNullable<HostedProgramProfile["mcp"]>;
+
 /** FakeCAD's MCP as the fixture has it, answering nothing while `hold` is beside its log. */
 const HELD_PROGRAM_MCP_SOURCE = String.raw`
 {
@@ -976,22 +979,57 @@ const programSetup = Effect.fnUntraced(function* (options?: {
   NodeFS.writeFileSync(script, `#!${process.execPath}\n${HELD_PROGRAM_MCP_SOURCE}`, {
     mode: 0o755,
   });
-  const profile: HostedProgramProfile = {
-    ...FAKECAD_WITH_MCP,
-    mcp: {
-      ...FAKECAD_WITH_MCP.mcp,
-      command: [script, ...FAKECAD_WITH_MCP.mcp.command.slice(1)],
-      // T3 passes only what any program needs; the profile names the rest.
-      env: { ...FAKECAD_WITH_MCP.mcp.env, FAKE_MCP_LOG: log },
-      readOnlyTools: options?.readOnlyTools ?? FAKECAD_WITH_MCP.mcp.readOnlyTools,
-    },
+  const mcp: FakecadMcp = {
+    ...FAKECAD_WITH_MCP.mcp,
+    command: [script, ...FAKECAD_WITH_MCP.mcp.command.slice(1)],
+    // T3 passes only what any program needs; the profile names the rest.
+    env: { ...FAKECAD_WITH_MCP.mcp.env, FAKE_MCP_LOG: log },
+    readOnlyTools: options?.readOnlyTools ?? FAKECAD_WITH_MCP.mcp.readOnlyTools,
   };
   const host = yield* makeHostedProgramHost(threadA, {
-    profiles: [BLENDER_PROFILE, profile],
     allowAgents: ["fakecad"],
     env: { T3CODE_SECRET: "must not reach the MCP" },
   });
   yield* host.createThread(threadB);
+  /** Once the FakeCAD profile agents see, as Settings' profiles feed them, is `expected`. */
+  const agentsSee = (expected: HostedProgramProfile | undefined) =>
+    host.agentProfiles.changes.pipe(
+      Stream.filter((list) =>
+        NodeUtil.isDeepStrictEqual(
+          list.find((candidate) => candidate.id === "fakecad"),
+          expected,
+        ),
+      ),
+      Stream.runHead,
+    );
+  const { origin: _shipped, mcp: _mcp, ...draft } = FAKECAD_WITH_MCP;
+  /** A person saves FakeCAD's profile with `withMcp`, confirming it as Settings showed it. */
+  const saveProfile = (withMcp: FakecadMcp = mcp) =>
+    host.asServer(
+      Effect.gen(function* () {
+        const profile = { ...draft, mcp: withMcp };
+        const shown = yield* host.programProfiles.preview({ profile });
+        assert.isDefined(shown.program, "the profile finds FakeCAD on this host");
+        const saved = yield* host.confirmations.save(profile, {
+          revision: shown.revision,
+          program: shown.program,
+        });
+        yield* agentsSee(HostedProgramProfiles.agentProfileOf(saved));
+      }),
+    );
+  /** A person removes the profile. */
+  const deleteProfile = host.asServer(
+    host.programProfiles.delete("fakecad").pipe(Effect.andThen(agentsSee(undefined))),
+  );
+  /** An agent's own draft of it, which no person confirmed, so agents see no MCP in it. */
+  const agentDraft = host.asServer(
+    host.programProfiles
+      .agentSave({ ...draft, mcp }, threadA)
+      .pipe(Effect.flatMap((saved) => agentsSee(HostedProgramProfiles.agentProfileOf(saved)))),
+  );
+  yield* saveProfile();
+  /** How a person's open runs FakeCAD: its profile as Settings has it, and what they approved. */
+  const launch = HostedProgramProfiles.personLaunch(host.programProfiles, "fakecad");
   const proxy = host.proxy;
   /** The servers the proxy started for a launch, not its discovery runs. */
   const spawned = () =>
@@ -1001,7 +1039,7 @@ const programSetup = Effect.fnUntraced(function* (options?: {
   const startSession = (
     caller: ProgramMcpProxy.BlenderMcpCaller,
     registered = true,
-    readOnlyTools: ReadonlyArray<string> = profile.mcp!.readOnlyTools,
+    readOnlyTools: ReadonlyArray<string> = mcp.readOnlyTools,
   ) =>
     host.sessions.set({
       environmentId,
@@ -1034,10 +1072,16 @@ const programSetup = Effect.fnUntraced(function* (options?: {
       );
   /** The thread's FakeCAD, opened as the person would, and what its grant gives the MCP. */
   const openFakecad = Effect.fnUntraced(function* (relativePath = "drawing.fcad") {
+    // As the open RPC runs it: on the server's fibers, rechecking the profile under the launch.
     yield* onProgramTime(
-      host.service
-        .open({ threadId: threadA, relativePath }, { profile })
-        .pipe(Effect.andThen(fakecadState((state) => state !== undefined))),
+      host.asServer(
+        launch.pipe(
+          Effect.flatMap((options) =>
+            host.service.open({ threadId: threadA, relativePath }, options),
+          ),
+          Effect.andThen(fakecadState((state) => state !== undefined)),
+        ),
+      ),
     );
     const grant = yield* host.service.programGrant({
       threadId: threadA,
@@ -1097,7 +1141,11 @@ const programSetup = Effect.fnUntraced(function* (options?: {
     host,
     hold: NodePath.join(mcpDir, "hold"),
     script,
-    profile,
+    mcp,
+    saveProfile,
+    deleteProfile,
+    agentDraft,
+    launch,
     spawned,
     runs,
     startSession,
@@ -1161,9 +1209,15 @@ describe("ProgramMcpProxy, for another profile's registered MCP", () => {
           assert.deepStrictEqual(t.starts(), [], "no grant, no server");
 
           const grant = yield* t.openFakecad();
-          yield* t.host.service.openMaster(
-            { threadId: threadA, relativePath: "master.fcad" },
-            { profile: t.profile, agentSession: a.providerSessionId },
+          yield* t.host.asServer(
+            t.launch.pipe(
+              Effect.flatMap((options) =>
+                t.host.service.openMaster(
+                  { threadId: threadA, relativePath: "master.fcad" },
+                  { ...options, agentSession: a.providerSessionId },
+                ),
+              ),
+            ),
           );
           yield* t.host.service.masterState(threadA, "fakecad").pipe(
             Stream.filter((state) => state.status === "running"),
@@ -1253,33 +1307,37 @@ describe("ProgramMcpProxy, for another profile's registered MCP", () => {
           yield* t.callTool(a, "working", "inspect");
           assert.strictEqual(t.starts().length, 1);
 
-          const changed: HostedProgramProfile = {
-            ...t.profile,
-            mcp: { ...t.profile.mcp!, env: { ...t.profile.mcp!.env, FAKECAD_EXTRA: "1" } },
-          };
-          for (const [index, end] of [
-            t.switchAgents("fakecad", false).pipe(
-              Effect.andThen(t.callTool(a, "working", "inspect")),
-              Effect.tap((off) =>
-                Effect.sync(() =>
-                  assert.strictEqual(
-                    off?.error.message,
-                    'The user switched off "Allow agents" for FakeCAD in Settings › Hosted programs.',
+          // The ending alone stops the server; what follows readies the next row.
+          for (const [end, after] of [
+            [
+              t.switchAgents("fakecad", false),
+              t.callTool(a, "working", "inspect").pipe(
+                Effect.tap((off) =>
+                  Effect.sync(() =>
+                    assert.strictEqual(
+                      off?.error.message,
+                      'The user switched off "Allow agents" for FakeCAD in Settings › Hosted programs.',
+                    ),
                   ),
                 ),
+                Effect.andThen(t.switchAgents("fakecad", true)),
               ),
-              Effect.andThen(t.switchAgents("fakecad", true)),
-            ),
-            t.host.profiles.set([BLENDER_PROFILE, changed]),
-            t.host.profiles
-              .set([BLENDER_PROFILE])
-              .pipe(Effect.andThen(t.host.profiles.set([BLENDER_PROFILE, t.profile]))),
-            t.host.agents.sessionEnded(threadA, "session-a"),
-          ].entries()) {
-            if (index > 0) yield* t.callTool(a, "working", "inspect");
+            ],
+            // A person changes its MCP command's variables.
+            [t.saveProfile({ ...t.mcp, env: { ...t.mcp.env, FAKECAD_EXTRA: "1" } }), Effect.void],
+            // Removing a profile takes its "Allow agents" with it; the person saves it again and
+            // switches it on.
+            [
+              t.deleteProfile,
+              t.saveProfile().pipe(Effect.andThen(t.switchAgents("fakecad", true))),
+            ],
+            [t.host.agents.sessionEnded(threadA, "session-a"), Effect.void],
+          ] as const) {
+            yield* t.callTool(a, "working", "inspect");
             const server = t.spawned().at(-1)!;
             yield* end;
             yield* server.exit;
+            yield* after;
           }
           assert.strictEqual(t.starts().length, 4);
         }),
@@ -1292,19 +1350,20 @@ describe("ProgramMcpProxy, for another profile's registered MCP", () => {
         const t = yield* programSetup();
         yield* t.startSession(a);
         yield* t.openFakecad();
-        yield* t.host.profiles.set([BLENDER_PROFILE]);
+        yield* t.deleteProfile;
         const gone = yield* t.callTool(a, "working", "inspect");
         assert.strictEqual(
           gone?.error.message,
           'This host has no hosted program profile "fakecad" with an MCP.',
         );
         assert.deepStrictEqual(t.starts(), []);
-        // Added again, and confirmed: served at once, with no restart.
-        yield* t.host.profiles.set([BLENDER_PROFILE, t.profile]);
+        // Added again, confirmed and allowed: served at once, with no restart.
+        yield* t.saveProfile();
+        yield* t.switchAgents("fakecad", true);
         const back = yield* t.callTool(a, "working", "inspect");
         assert.include(back?.result.content[0].text, '"tool":"inspect"');
         // An unconfirmed profile under that id is not served.
-        yield* t.host.profiles.set([BLENDER_PROFILE, { ...t.profile, origin: "user" }]);
+        yield* t.deleteProfile.pipe(Effect.andThen(t.agentDraft));
         const unconfirmed = yield* t.callTool(a, "working", "inspect");
         assert.include(unconfirmed?.error.message, "no hosted program profile");
       }),
@@ -1317,17 +1376,19 @@ describe("ProgramMcpProxy, for another profile's registered MCP", () => {
         const t = yield* programSetup();
         yield* t.startSession(a);
         yield* t.openFakecad();
-        // Its read-only list changes mid-call: the call sees the change, not what it read.
+        // The capture the person's save took is in, so the call below reads a fresh one: the
+        // MCP was upgraded in place since.
+        yield* t.ask(a, "working", { method: "tools/list" });
+        NodeFS.appendFileSync(t.script, "\n// a newer build\n");
+        // Its read-only list changes while the call reads that capture: the call sees the
+        // change, not what it read.
         NodeFS.writeFileSync(t.hold, "");
         yield* Queue.clear(t.host.spawns);
         const calling = yield* t.callTool(a, "working", "draw").pipe(Effect.forkChild);
         yield* Queue.take(t.host.spawns).pipe(
           Effect.repeat({ until: (spawn) => spawn.command === t.script }),
         );
-        yield* t.host.profiles.set([
-          BLENDER_PROFILE,
-          { ...t.profile, mcp: { ...t.profile.mcp!, readOnlyTools: ["inspect", "draw"] } },
-        ]);
+        yield* t.saveProfile({ ...t.mcp, readOnlyTools: ["inspect", "draw"] });
         NodeFS.rmSync(t.hold);
         const refused = yield* Fiber.join(calling);
         assert.include(refused?.error.message, "changed, or is no longer confirmed");
@@ -1336,44 +1397,38 @@ describe("ProgramMcpProxy, for another profile's registered MCP", () => {
     ),
   );
 
-  it.live("answers no discovery and starts nothing while agents are switched off for it", () =>
+  it.live("answers no discovery once agents are switched off for the profile", () =>
     run(
       Effect.gen(function* () {
         const t = yield* programSetup();
         yield* t.startSession(a);
-        yield* t.openFakecad();
+        // The capture the person's save took is in; from here on nothing may run it again.
+        yield* t.ask(a, "working", { method: "tools/list" });
+        const before = t.runs().length;
         yield* t.switchAgents("fakecad", false);
         const [listed] = yield* t.ask(a, "working", { method: "tools/list" });
         assert.strictEqual(
           listed?.error.message,
           'The user switched off "Allow agents" for FakeCAD in Settings › Hosted programs.',
         );
-        const refused = yield* t.callTool(a, "working", "inspect");
-        assert.include(refused?.error.message, 'switched off "Allow agents" for FakeCAD');
-        assert.deepStrictEqual(t.runs(), [], "no discovery runs for it");
+        assert.strictEqual(t.runs().length, before, "no discovery runs for it");
       }),
     ),
   );
 
-  it.live("refuses a tool whose read-only standing changed since the session started", () =>
+  it.live("refuses a tool taken off the read-only list for a session that started with it on", () =>
     run(
       Effect.gen(function* () {
         const t = yield* programSetup();
-        // Taken off the list: the session's approvals still let it through as reading.
         yield* t.startSession(a, true, ["inspect", "draw"]);
         yield* t.openFakecad();
-        const off = yield* t.callTool(a, "working", "draw");
-        assert.include(off?.error.message, "draw is no longer one of FakeCAD's read-only tools");
+        const refused = yield* t.callTool(a, "working", "draw");
+        assert.include(
+          refused?.error.message,
+          "draw is no longer one of FakeCAD's read-only tools",
+        );
         const read = yield* t.callTool(a, "working", "inspect");
         assert.include(read?.result.content[0].text, '"tool":"inspect"');
-        // Put on the list: the session's approvals still ask about it as a write.
-        yield* t.host.profiles.set([
-          BLENDER_PROFILE,
-          { ...t.profile, mcp: { ...t.profile.mcp!, readOnlyTools: ["inspect", "draw"] } },
-        ]);
-        yield* t.startSession(a, true, ["inspect"]);
-        const on = yield* t.callTool(a, "working", "draw");
-        assert.include(on?.error.message, "draw became one of FakeCAD's read-only tools");
       }),
     ),
   );
@@ -1399,25 +1454,37 @@ describe("ProgramMcpProxy, for another profile's registered MCP", () => {
     assert.strictEqual(decode(yield* Queue.take(messages)).method, "notifications/progress");
   });
 
-  it.live(
-    "shows the agent acting in the program while any call runs, a cancelled one until the server answers it",
-    () =>
-      run(
-        Effect.gen(function* () {
-          // A read-only tool locks the program too.
-          const t = yield* programSetup({ readOnlyTools: ["inspect", "hangAnswersCancel"] });
-          yield* t.startSession(a);
-          yield* t.openFakecad();
-          yield* startHanging(t, "hangAnswersCancel", "c1");
-          yield* t.fakecadState((state) => state?.agentActing === true);
-          yield* t.send(a, { method: "notifications/cancelled", params: { requestId: "c1" } });
-          // The client has its answer; the program is the person's again once the server says
-          // the call stopped.
-          yield* t.fakecadState((state) => state?.agentActing === false);
-          yield* t.callTool(a, "working", "inspect");
-          assert.strictEqual(t.spawned().length, 1, "the server keeps running");
-        }),
-      ),
+  it.live("holds the program's agent lock from a call's admission to its answer", () =>
+    run(
+      Effect.gen(function* () {
+        // A read-only tool locks the program too.
+        const t = yield* programSetup({ readOnlyTools: ["inspect", "hangAnswersCancel"] });
+        yield* t.startSession(a);
+        yield* t.openFakecad();
+        yield* startHanging(t, "hangAnswersCancel", "c0");
+        yield* t.fakecadState((state) => state?.agentActing === true);
+        yield* t.send(a, { method: "notifications/cancelled", params: { requestId: "c0" } });
+        yield* t.fakecadState((state) => state?.agentActing === false);
+      }),
+    ),
+  );
+
+  it.live("keeps the agent lock after a cancel until the server answers the cancelled call", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* programSetup();
+        yield* t.startSession(a);
+        yield* t.openFakecad();
+        yield* startHanging(t, "hangAnswersCancel", "c1");
+        yield* t.fakecadState((state) => state?.agentActing === true);
+        yield* t.send(a, { method: "notifications/cancelled", params: { requestId: "c1" } });
+        // The client has its answer; the program is the person's again once the server says
+        // the call stopped.
+        yield* t.fakecadState((state) => state?.agentActing === false);
+        yield* t.callTool(a, "working", "inspect");
+        assert.strictEqual(t.spawned().length, 1, "the server keeps running");
+      }),
+    ),
   );
 
   it.effect("stops a server that keeps running a cancelled call past the grace", () =>
@@ -1434,6 +1501,36 @@ describe("ProgramMcpProxy, for another profile's registered MCP", () => {
         yield* TestClock.adjust("1 second");
         yield* t.spawned()[0]!.exit;
         yield* t.fakecadState((state) => state?.agentActing === false);
+      }),
+    ),
+  );
+
+  it.live("starts no discovery for a tool call while agents are switched off", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* programSetup();
+        yield* t.startSession(a);
+        yield* t.openFakecad();
+        // The capture the person's save took is in; from here on nothing may run it again.
+        yield* t.ask(a, "working", { method: "tools/list" });
+        const before = t.runs().length;
+        yield* t.switchAgents("fakecad", false);
+        const refused = yield* t.callTool(a, "working", "inspect");
+        assert.include(refused?.error.message, 'switched off "Allow agents" for FakeCAD');
+        assert.strictEqual(t.runs().length, before);
+      }),
+    ),
+  );
+
+  it.live("refuses a write made read-only since the session started, until it restarts", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* programSetup();
+        yield* t.saveProfile({ ...t.mcp, readOnlyTools: ["inspect", "draw"] });
+        yield* t.startSession(a, true, ["inspect"]);
+        yield* t.openFakecad();
+        const refused = yield* t.callTool(a, "working", "draw");
+        assert.include(refused?.error.message, "draw became one of FakeCAD's read-only tools");
       }),
     ),
   );
