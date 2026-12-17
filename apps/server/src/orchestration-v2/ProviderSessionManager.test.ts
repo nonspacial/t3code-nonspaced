@@ -39,6 +39,10 @@ import { HttpServer } from "effect/http";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HostedBlenderAgents from "../hostedProgram/HostedBlenderAgents.ts";
+import type * as HostedBlenderSetup from "../hostedProgram/HostedBlenderSetup.ts";
+import * as ProgramAgentSettings from "../hostedProgram/ProgramAgentSettings.ts";
+import { layerAgentProfiles } from "../hostedProgram/profileRoute.ts";
+import * as ServerConfig from "../config.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
@@ -46,6 +50,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as NetService from "@t3tools/shared/Net";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -909,6 +914,55 @@ const layerPausingMcpRegistry = (pause: {
     }),
   ).pipe(Layer.provide(layerTestMcpRegistry));
 
+const BLENDER_READY: HostedBlenderSetup.HostedBlenderReadiness = {
+  status: "ok",
+  helper: "/opt/t3/hidden-display",
+  blender: "/usr/bin/blender",
+  blenderMcp: "/home/user/.local/bin/blender-mcp",
+  blenderMcpCapture: null,
+};
+
+/**
+ * The server's hosted Blender agents service over `settings`, once setup's check found
+ * `readiness`. `ended` sees each `sessionEnded` before the service acts on it.
+ */
+const layerHostedBlenderAgents = (input: {
+  readonly settings: ReturnType<typeof ServerSettings.layerTest>;
+  readonly readiness: HostedBlenderSetup.HostedBlenderReadiness;
+  readonly ended: (threadId: ThreadId, session: string | undefined) => Effect.Effect<void>;
+}) =>
+  Layer.effect(
+    HostedBlenderAgents.HostedBlenderAgents,
+    Effect.gen(function* () {
+      const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+      yield* agents.followSetup(Stream.make({ readiness: input.readiness, checking: false }));
+      return HostedBlenderAgents.HostedBlenderAgents.of({
+        ...agents,
+        sessionEnded: (threadId, session) =>
+          input
+            .ended(threadId, session)
+            .pipe(Effect.andThen(agents.sessionEnded(threadId, session))),
+      });
+    }),
+  ).pipe(
+    Layer.provide(
+      HostedBlenderAgents.layer.pipe(
+        Layer.provideMerge(ProgramAgentSettings.layer),
+        Layer.provideMerge(layerAgentProfiles()),
+      ),
+    ),
+    Layer.provide(
+      Layer.mergeAll(
+        input.settings,
+        McpProviderSessions.layer,
+        NetService.layer,
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-provider-session-hosted-blender-" }),
+      ),
+    ),
+    Layer.provide(NodeServices.layer),
+    Layer.orDie,
+  );
+
 const seedBrowserAccessProject = (projectId: ProjectId) =>
   Effect.gen(function* () {
     const projects = yield* ProjectStore.ProjectStoreV2;
@@ -969,7 +1023,12 @@ function runBrowserAccessScenario(input: {
   readonly createThread?: boolean;
   readonly projectExists?: boolean;
   readonly delegatedBy?: ThreadId;
-  readonly hostedBlenderAgentsLayer?: Layer.Layer<HostedBlenderAgents.HostedBlenderAgents>;
+  /** Hosted programs on or off, setup's readiness for Blender, and each thread whose access ended. */
+  readonly hostedBlender?: {
+    readonly hosting: boolean;
+    readonly readiness: HostedBlenderSetup.HostedBlenderReadiness;
+    readonly ended: Array<string>;
+  };
   readonly toolOverrides?: ThreadToolOverrides;
   readonly settingsUnreadable?: boolean;
   readonly settingsReadsBeforeFailure?: number;
@@ -984,6 +1043,45 @@ function runBrowserAccessScenario(input: {
     >([]);
     const projectId = ProjectId.make("project-provider-session-manager-browser-access");
     const threadId = ThreadId.make("thread-provider-session-manager-browser-access");
+    const hostedBlender = input.hostedBlender;
+    const serverSettingsLayer = (
+      input.settingsUnreadable === true || input.settingsReadsBeforeFailure !== undefined
+        ? unreadableSettings(input.settingsReadsBeforeFailure ?? 0)
+        : (layer: ReturnType<typeof ServerSettings.layerTest>) => layer
+    )(
+      ServerSettings.layerTest({
+        enableAgentBrowserAccess: input.enableAgentBrowserAccess,
+        ...(input.hostedBlender === undefined
+          ? {}
+          : {
+              hostedPrograms: {
+                enabled: input.hostedBlender.hosting,
+                programs: { blender: { allowAgents: true } },
+              },
+            }),
+        ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
+        ...(input.disabledAgentMcpServers === undefined
+          ? {}
+          : { disabledAgentMcpServers: input.disabledAgentMcpServers }),
+        ...(input.enableAgentDeviceAccess === undefined
+          ? {}
+          : { enableAgentDeviceAccess: input.enableAgentDeviceAccess }),
+        ...(input.enableDeviceSupport === undefined
+          ? {}
+          : { enableDeviceSupport: input.enableDeviceSupport }),
+        projectSettingsOverrides: {
+          [projectId]: {
+            enableAgentBrowserAccess: input.projectOverride,
+            ...(input.deviceOverride === undefined
+              ? {}
+              : { enableAgentDeviceAccess: input.deviceOverride }),
+            ...(input.projectMcpServers === undefined
+              ? {}
+              : { mcpServers: input.projectMcpServers }),
+          },
+        },
+      }),
+    );
 
     yield* Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
@@ -1020,38 +1118,16 @@ function runBrowserAccessScenario(input: {
           state,
           idleTimeoutMs: 1_000,
           mcpConfigs,
-          ...(input.hostedBlenderAgentsLayer === undefined
+          ...(hostedBlender === undefined
             ? {}
-            : { hostedBlenderAgentsLayer: input.hostedBlenderAgentsLayer }),
-          serverSettingsLayer: (input.settingsUnreadable === true ||
-            input.settingsReadsBeforeFailure !== undefined
-            ? unreadableSettings(input.settingsReadsBeforeFailure ?? 0)
-            : (layer: ReturnType<typeof ServerSettings.layerTest>) => layer)(
-            ServerSettings.layerTest({
-              enableAgentBrowserAccess: input.enableAgentBrowserAccess,
-              ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
-              ...(input.disabledAgentMcpServers === undefined
-                ? {}
-                : { disabledAgentMcpServers: input.disabledAgentMcpServers }),
-              ...(input.enableAgentDeviceAccess === undefined
-                ? {}
-                : { enableAgentDeviceAccess: input.enableAgentDeviceAccess }),
-              ...(input.enableDeviceSupport === undefined
-                ? {}
-                : { enableDeviceSupport: input.enableDeviceSupport }),
-              projectSettingsOverrides: {
-                [projectId]: {
-                  enableAgentBrowserAccess: input.projectOverride,
-                  ...(input.deviceOverride === undefined
-                    ? {}
-                    : { enableAgentDeviceAccess: input.deviceOverride }),
-                  ...(input.projectMcpServers === undefined
-                    ? {}
-                    : { mcpServers: input.projectMcpServers }),
-                },
-              },
-            }),
-          ),
+            : {
+                hostedBlenderAgentsLayer: layerHostedBlenderAgents({
+                  settings: serverSettingsLayer,
+                  readiness: hostedBlender.readiness,
+                  ended: (threadId) => Effect.sync(() => hostedBlender.ended.push(threadId)),
+                }),
+              }),
+          serverSettingsLayer,
         }),
       ),
     );
@@ -2573,33 +2649,16 @@ it.effect.each(["missing", "file"] as const)(
 
 it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP when it starts", () =>
   Effect.gen(function* () {
-    const launch = {
-      command: "/home/user/.local/bin/blender-mcp",
-      blenderPath: "/usr/bin/blender",
-      masterPort: 41002,
-      tmpDir: "/tmp/t3hb-mcp",
-    };
-    const asked: Array<string> = [];
+    const threadId = "thread-provider-session-manager-browser-access";
     const ended: Array<string> = [];
-    const agentsLayer = (given: typeof launch | undefined, hosting = true) =>
-      Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-        hostedProgramsEnabled: Effect.succeed(hosting),
-        sessionLaunch: (threadId) =>
-          Effect.sync(() => {
-            asked.push(threadId);
-            return given;
-          }),
-        sessionEnded: (threadId) =>
-          Effect.sync(() => {
-            ended.push(threadId);
-          }),
-      });
     const withBlender = yield* runBrowserAccessScenario({
       enableAgentBrowserAccess: true,
       projectOverride: true,
-      hostedBlenderAgentsLayer: agentsLayer(launch),
+      hostedBlender: { hosting: true, readiness: BLENDER_READY, ended },
     });
-    assert.deepEqual(withBlender?.hostedBlender, launch);
+    assert.equal(withBlender?.hostedBlender?.command, BLENDER_READY.blenderMcp);
+    assert.equal(withBlender?.hostedBlender?.blenderPath, BLENDER_READY.blender);
+    assert.isAbove(withBlender?.hostedBlender?.masterPort ?? 0, 0);
     assert.deepEqual(
       withBlender?.programMcps?.map((registration) => registration.profile),
       ["blender"],
@@ -2609,28 +2668,38 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
       [...(withBlender?.capabilities ?? [])].filter((name) => name.startsWith("hosted-")),
       ["hosted-programs"],
     );
-    assert.deepEqual(asked, ["thread-provider-session-manager-browser-access"]);
     // Releasing the session takes its hosted Blender's agent listener back.
-    assert.deepEqual(ended, ["thread-provider-session-manager-browser-access"]);
+    assert.deepEqual(ended, [threadId]);
 
+    // Setup found no Blender Lab, but hosting is on: the program tools are there to make and use
+    // profiles.
     const without = yield* runBrowserAccessScenario({
       enableAgentBrowserAccess: true,
       projectOverride: true,
-      hostedBlenderAgentsLayer: agentsLayer(undefined),
+      hostedBlender: {
+        hosting: true,
+        readiness: { ...BLENDER_READY, blenderMcp: null },
+        ended: [],
+      },
     });
     assert.isUndefined(without?.hostedBlender);
     assert.isFalse(without?.capabilities?.has("hosted-blender"));
-    // No Blender, but hosting is on: the program tools are there to make and use profiles.
     assert.isTrue(without?.capabilities?.has("hosted-programs"));
 
     const off = yield* runBrowserAccessScenario({
       enableAgentBrowserAccess: true,
       projectOverride: true,
-      hostedBlenderAgentsLayer: agentsLayer(undefined, false),
+      hostedBlender: { hosting: false, readiness: BLENDER_READY, ended: [] },
     });
+    assert.isUndefined(off?.hostedBlender);
     assert.isFalse(off?.capabilities?.has("hosted-programs"));
   }),
 );
+
+const hostedBlenderSettings = () =>
+  ServerSettings.layerTest({
+    hostedPrograms: { enabled: true, programs: { blender: { allowAgents: true } } },
+  });
 
 it.effect(
   "ProviderSessionManagerV2 ends a thread's hosted Blender access when its MCP credential is replaced",
@@ -2644,37 +2713,13 @@ it.effect(
       // What the thread's MCP session was when its access ended: gone, so nothing can grant it.
       const credentialAtEnd: Array<string | undefined> = [];
       let readCredential: Effect.Effect<string | undefined> = Effect.succeed("unread");
-      let launches = 0;
-      const agentsLayer = Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-        hostedProgramsEnabled: Effect.succeed(true),
-        // Each session start offers a different launch, so the credential is replaced.
-        sessionLaunch: () =>
-          Effect.sync(() => {
-            launches += 1;
-            return {
-              command: "/home/user/.local/bin/blender-mcp",
-              blenderPath: "/usr/bin/blender",
-              hostedPort: 41000 + launches * 2,
-              masterPort: 41001 + launches * 2,
-              tmpDir: "/tmp/t3hb-mcp",
-            };
-          }),
-        sessionEnded: (threadId, session) =>
-          Effect.suspend(() => readCredential).pipe(
-            Effect.tap((credential) =>
-              Effect.sync(() => {
-                ended.push(`${threadId} ${session}`);
-                credentialAtEnd.push(credential);
-              }),
-            ),
-            Effect.asVoid,
-          ),
-      });
+      const settings = hostedBlenderSettings();
       const effect = Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
         const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const serverSettings = yield* ServerSettings.ServerSettingsService;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread-provider-session-manager-blender-replacement");
         readCredential = mcpSessions
@@ -2693,7 +2738,10 @@ it.effect(
         });
         yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
         const first = (yield* Ref.get(mcpConfigs)).at(-1);
+        assert.isDefined(first?.hostedBlender);
         assert.deepEqual(ended, []);
+        // The person switches browser tools off, so the next start needs another credential.
+        yield* serverSettings.updateSettings({ enableAgentBrowserAccess: false });
         yield* manager.open({
           threadId,
           providerSessionId: replacementSessionId,
@@ -2706,16 +2754,32 @@ it.effect(
         // to that credential, and only once it no longer works.
         assert.deepEqual(ended, [`${threadId} ${first?.providerSessionId}`]);
         assert.deepEqual(credentialAtEnd, [undefined]);
+        assert.equal(second?.hostedBlender?.masterPort, first?.hostedBlender?.masterPort);
       });
+      // The test changes the settings the manager and the agents service read.
       yield* effect.pipe(
         Effect.provide(
-          layerTest({
-            state,
-            idleTimeoutMs: 1_000,
-            capabilities: ExclusiveCapabilities,
-            mcpConfigs,
-            hostedBlenderAgentsLayer: agentsLayer,
-          }),
+          Layer.merge(
+            settings,
+            layerTest({
+              state,
+              idleTimeoutMs: 1_000,
+              capabilities: ExclusiveCapabilities,
+              mcpConfigs,
+              serverSettingsLayer: settings,
+              hostedBlenderAgentsLayer: layerHostedBlenderAgents({
+                settings,
+                readiness: BLENDER_READY,
+                ended: (threadId, session) =>
+                  Effect.suspend(() => readCredential).pipe(
+                    Effect.map((credential) => {
+                      ended.push(`${threadId} ${session}`);
+                      credentialAtEnd.push(credential);
+                    }),
+                  ),
+              }),
+            }),
+          ),
         ),
       );
     }),
@@ -2730,20 +2794,7 @@ it.effect(
         ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
       >([]);
       const ended: Array<string> = [];
-      const launch = {
-        command: "/home/user/.local/bin/blender-mcp",
-        blenderPath: "/usr/bin/blender",
-        masterPort: 41011,
-        tmpDir: "/tmp/t3hb-mcp",
-      };
-      const agentsLayer = Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-        hostedProgramsEnabled: Effect.succeed(true),
-        sessionLaunch: () => Effect.succeed(launch),
-        sessionEnded: (threadId) =>
-          Effect.sync(() => {
-            ended.push(threadId);
-          }),
-      });
+      const settings = hostedBlenderSettings();
       const effect = Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -2757,14 +2808,24 @@ it.effect(
         yield* eventSink.write({
           events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
         });
+        const nextSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
         yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
         const first = (yield* Ref.get(mcpConfigs)).at(-1);
-        // An ordinary refresh keeps the credential, and every grant made to it.
-        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
-        assert.equal(
-          (yield* Ref.get(mcpConfigs)).at(-1)?.providerSessionId,
-          first?.providerSessionId,
-        );
+        assert.isDefined(first?.hostedBlender);
+        // A session started again with nothing changed keeps the credential, and every grant made
+        // to it.
+        yield* manager.open({
+          threadId,
+          providerSessionId: nextSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const configs = yield* Ref.get(mcpConfigs);
+        assert.equal(configs.length, 2);
+        assert.equal(configs.at(-1)?.providerSessionId, first?.providerSessionId);
         assert.deepEqual(ended, []);
       });
       yield* effect.pipe(
@@ -2774,7 +2835,12 @@ it.effect(
             idleTimeoutMs: 1_000,
             capabilities: ExclusiveCapabilities,
             mcpConfigs,
-            hostedBlenderAgentsLayer: agentsLayer,
+            serverSettingsLayer: settings,
+            hostedBlenderAgentsLayer: layerHostedBlenderAgents({
+              settings,
+              readiness: BLENDER_READY,
+              ended: (threadId) => Effect.sync(() => ended.push(threadId)),
+            }),
           }),
         ),
       );
