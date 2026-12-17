@@ -1,6 +1,7 @@
-// oxlint-disable effecttsgo/node-builtin-import -- the test packs a compressed .blend with Node's zstd, and makes .blend files with a real Blender.
+// oxlint-disable effecttsgo/node-builtin-import -- the test packs a compressed .blend with Node's zstd, makes .blend files with a real Blender, and talks to its stand-in through named pipes.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 import * as NodeZlib from "node:zlib";
@@ -8,10 +9,15 @@ import * as NodeZlib from "node:zlib";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { BLEND_LARGE_FILE_BYTES, type BlendConversionStatus } from "@t3tools/contracts";
+import {
+  BLEND_LARGE_FILE_BYTES,
+  type BlendConversionStatus,
+  EventId,
+  ProjectId,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
-import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -22,8 +28,13 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as AssetSigner from "../assets/AssetSigner.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
@@ -34,34 +45,104 @@ import { blendCacheDir } from "./blendCache.ts";
 import * as BlendFileWatcher from "./BlendFileWatcher.ts";
 import * as BlenderDetection from "./BlenderDetection.ts";
 
-type RunInput = Parameters<ProcessRunner.ProcessRunner["Service"]["run"]>[0];
-type Run = ProcessRunner.ProcessRunner["Service"]["run"];
-
-const output = (overrides: Partial<ProcessRunner.ProcessRunOutput> = {}) =>
-  ({
-    stdout: "",
-    stderr: "",
-    code: 0 as ProcessRunner.ProcessRunOutput["code"],
-    timedOut: false,
-    stdoutTruncated: false,
-    stderrTruncated: false,
-    stdoutInvalidUtf8: false,
-    stderrInvalidUtf8: false,
-    ...overrides,
-  }) satisfies ProcessRunner.ProcessRunOutput;
-
 /** The cache entry a ready status's signed URL names. */
 const cacheFileNameOf = (relativeUrl: string): string =>
   JSON.parse(Buffer.from(relativeUrl.split("/")[3]!.split(".")[0]!, "base64url").toString())
     .fileName;
 
+/**
+ * A stand-in for Blender, run as T3 runs Blender: it logs its arguments to `runs`, then does
+ * what the test says, `$out` being the GLB to write. Named pipes, held open at both ends without
+ * blocking until the test ends, carry "started" and "release", so no wait outlives the test.
+ */
+const standIn = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const dir = yield* fileSystem.realPath(
+    yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-blender-stand-in-" }),
+  );
+  const at = (name: string) => NodePath.join(dir, name);
+  for (const pipe of ["started", "release", "stopped"]) {
+    NodeChildProcess.execFileSync("mkfifo", [at(pipe)]);
+  }
+  const { O_RDONLY, O_WRONLY, O_NONBLOCK } = NodeFS.constants;
+  /** Each line the stand-in writes to `pipe`, as it arrives. */
+  const nextLine = (pipe: string) =>
+    Effect.acquireRelease(
+      Effect.gen(function* () {
+        const heard = yield* Queue.unbounded<void>();
+        const socket = new NodeNet.Socket({
+          fd: NodeFS.openSync(at(pipe), O_RDONLY | O_NONBLOCK),
+          readable: true,
+          writable: false,
+        });
+        // Our own writer, so the read end never sees the end of the pipe between runs.
+        const held = NodeFS.openSync(at(pipe), O_WRONLY | O_NONBLOCK);
+        socket.on("data", (chunk: Buffer) => {
+          for (const byte of chunk) if (byte === 0x0a) Queue.offerUnsafe(heard, undefined);
+        });
+        return { heard, socket, held };
+      }),
+      ({ socket, held }) =>
+        Effect.sync(() => {
+          socket.destroy();
+          NodeFS.closeSync(held);
+        }),
+    ).pipe(Effect.map(({ heard }) => Queue.take(heard)));
+  const started = yield* nextLine("started");
+  const stopped = yield* nextLine("stopped");
+  // A reader held open lets the write end open at once. Closing the write end ends any wait.
+  const release = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const held = NodeFS.openSync(at("release"), O_RDONLY | O_NONBLOCK);
+      return { held, write: NodeFS.openSync(at("release"), O_WRONLY | O_NONBLOCK) };
+    }),
+    ({ held, write }) =>
+      Effect.sync(() => {
+        NodeFS.closeSync(write);
+        NodeFS.closeSync(held);
+      }),
+  );
+  let scripts = 0;
+  return {
+    script: (body: string, version = "5.3.0") =>
+      Effect.sync(() => {
+        const file = at(`blender-${++scripts}`);
+        NodeFS.writeFileSync(
+          file,
+          [
+            "#!/bin/sh",
+            `if [ "$1" = --version ]; then echo "Blender ${version}"; exit 0; fi`,
+            `C='${dir}'`,
+            "for arg; do out=$arg; done",
+            'echo "$*" >> "$C/runs"',
+            body,
+            "",
+          ].join("\n"),
+          { mode: 0o755 },
+        );
+        return file;
+      }),
+    /** Where no Blender is. */
+    missing: at("missing"),
+    /** A run has started. */
+    started,
+    /** A run was stopped before it was released. */
+    stopped,
+    /** Releases one run waiting to be. */
+    release: Effect.sync(() => void NodeFS.writeSync(release.write, "\n")),
+    runs: Effect.sync(() =>
+      NodeFS.existsSync(at("runs"))
+        ? NodeFS.readFileSync(at("runs"), "utf8").trim().split("\n")
+        : [],
+    ),
+    dir,
+  };
+});
+
 /** Writes a small GLB where Blender would, as a finished export does. */
-const writeGlb = (input: RunInput) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    yield* fileSystem.writeFileString(input.args.at(-1)!, "0123456789");
-    return output();
-  }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+const WRITE_GLB = 'printf 0123456789 > "$out"';
+const SAY_STARTED = 'echo > "$C/started"';
+const WAIT_FOR_RELEASE = 'read -r _ < "$C/release"';
 
 /** A watcher the test drives: it hears each watch begin and says when files may have changed. */
 const makeWatcher = Effect.gen(function* () {
@@ -95,43 +176,36 @@ const quietWatcher = BlendFileWatcher.BlendFileWatcher.of({
 });
 
 const layerFor = (options: {
-  readonly run: Run;
+  /** The Blender set in Settings. */
+  readonly blender: string;
   readonly watcher?: BlendFileWatcher.BlendFileWatcher["Service"];
-  readonly blender?: BlenderDetection.DetectedBlender | null;
-  readonly known?: boolean;
   readonly cacheMaxBytes?: number;
 }) =>
   BlendConversion.layerWith({ cacheMaxBytes: options.cacheMaxBytes ?? 1024 * 1024 }).pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ProcessRunner.ProcessRunner)({ run: options.run }),
-        Layer.mock(AssetSigner.AssetSigner)({ sign: () => Effect.succeed("signature") }),
+        AssetSigner.layer.pipe(Layer.provide(ServerSecretStore.layer)),
         Layer.succeed(BlendFileWatcher.BlendFileWatcher, options.watcher ?? quietWatcher),
-        Layer.succeed(BlenderDetection.BlenderDetection, {
-          find: Effect.succeed(
-            options.blender === undefined
-              ? { path: "/opt/blender/blender", version: "5.3.0" }
-              : options.blender,
-          ),
-        }),
+        BlenderDetection.layer,
         WorkspaceFileSystem.layer.pipe(
-          Layer.provide(Layer.mock(WorkspaceEntries.WorkspaceEntries)({})),
+          Layer.provide(WorkspaceEntries.layer),
           Layer.provide(WorkspacePaths.layer),
         ),
+      ),
+    ),
+    Layer.provideMerge(KnownWorkspaces.layer.pipe(Layer.provide(GitVcsDriver.layer))),
+    Layer.provideMerge(ProjectStore.layer),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        ServerSettings.layerTest({ blenderPath: options.blender }),
+        ProcessRunner.layer,
+        SqlitePersistence.layerMemory,
         Layer.succeed(HostProcess.Environment, {
           PATH: "/bin",
           T3CODE_HOME: "/t3",
           BLENDER_USER_CONFIG: "/desktop-blender",
         }),
       ),
-    ),
-    Layer.provideMerge(
-      Layer.mock(KnownWorkspaces.KnownWorkspaces)({
-        assertContains: (cwd) =>
-          options.known === false
-            ? Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd }))
-            : Effect.void,
-      }),
     ),
     Layer.provideMerge(
       ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-blend-convert-" }),
@@ -144,8 +218,34 @@ const cacheDirectory = Effect.gen(function* () {
   return blendCacheDir(yield* Path.Path, config.providerStatusCacheDir);
 });
 
-/** A workspace with an assembly that links `parts.blend` in, beside it. */
-const workspace = Effect.gen(function* () {
+/** Makes `root` a project's folder, so the server converts files in it. */
+const known = (root: string) =>
+  Effect.flatMap(ProjectStore.ProjectStoreV2, (store) =>
+    store.apply({
+      sequence: 1,
+      eventId: EventId.make("seed:project:blend"),
+      aggregateKind: "project",
+      aggregateId: ProjectId.make("project-blend"),
+      occurredAt: "2026-01-01T00:00:00.000Z",
+      commandId: null,
+      causationEventId: null,
+      correlationId: null,
+      metadata: {},
+      type: "project.created",
+      payload: {
+        projectId: ProjectId.make("project-blend"),
+        title: "Project",
+        workspaceRoot: root,
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    }),
+  );
+
+/** A folder with an assembly that links `parts.blend` in, beside it, and one outside it. */
+const workspaceFiles = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-blend-workspace-" });
@@ -162,6 +262,9 @@ const workspace = Effect.gen(function* () {
   yield* fileSystem.copyFile(path.join(fixtures, "bracket-5.blend"), path.join(outside, "b.blend"));
   return { root, outside, path, fileSystem };
 });
+
+/** A project's folder, as `workspaceFiles` makes it. */
+const workspace = Effect.tap(workspaceFiles, ({ root }) => known(root));
 
 /** Runs one conversion to its end and returns everything it reported. */
 const convertAll = (input: Parameters<BlendConversion.BlendConversion["Service"]["convert"]>[0]) =>
@@ -186,136 +289,193 @@ const startConversion = (
     return { progress, fiber };
   });
 
+/** Runs `effect` against a server whose Blender is a stand-in that writes a GLB. */
+const withGlbWriter = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  options: { readonly watcher?: BlendFileWatcher.BlendFileWatcher["Service"] } = {},
+) =>
+  Effect.gen(function* () {
+    const blender = yield* standIn;
+    const converts = yield* blender.script(WRITE_GLB);
+    return yield* effect.pipe(Effect.provide(layerFor({ blender: converts, ...options })));
+  }).pipe(Effect.provide(NodeServices.layer));
+
 /** Moves a file's modification time on, as saving it does. */
 const touchFile = (file: string, at: number) =>
   Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
     fileSystem.utimes(file, at / 1000, at / 1000),
   );
 
+// it.effect, not it.live: time limits are reached by moving the TestClock, while the stand-in's
+// processes run in real time and are waited on through its pipes, never by time.
 describe("BlendConversion", () => {
   it.effect(
     "converts one file at a time; waiting files hear their place and can be cancelled",
-    () => {
-      const started: Array<Deferred.Deferred<void>> = [];
-      const release = Deferred.makeUnsafe<void>();
-      const interrupted = Deferred.makeUnsafe<void>();
-      const run: Run = (input) =>
-        Effect.gen(function* () {
-          const deferred = Deferred.makeUnsafe<void>();
-          started.push(deferred);
-          yield* Deferred.succeed(deferred, undefined);
-          yield* Deferred.await(release);
-          return yield* writeGlb(input);
-        }).pipe(Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)));
-      return Effect.gen(function* () {
-        const { root } = yield* workspace;
+    () =>
+      Effect.gen(function* () {
+        const blender = yield* standIn;
+        // Each run says it started and waits to be released, telling the test if it's stopped first.
+        const path = yield* blender.script(
+          [
+            SAY_STARTED,
+            "trap 'kill $wait 2>/dev/null; echo > \"$C/stopped\"; exit 143' TERM",
+            `${WAIT_FOR_RELEASE} & wait=$!`,
+            "wait $wait",
+            WRITE_GLB,
+          ].join("\n"),
+        );
+        yield* Effect.gen(function* () {
+          const { root } = yield* workspace;
+          const a = yield* startConversion({ cwd: root, relativePath: "assembly.blend" });
+          expect((yield* Queue.take(a.progress)).status).toBe("converting");
+          yield* blender.started;
+          const b = yield* startConversion({ cwd: root, relativePath: "bracket.blend" });
+          expect(yield* Queue.take(b.progress)).toEqual({ status: "waiting", ahead: 1 });
+          const c = yield* startConversion({ cwd: root, relativePath: "bracket-4.blend" });
+          expect(yield* Queue.take(c.progress)).toEqual({ status: "waiting", ahead: 2 });
+          // B hears the announcement C's arrival made, still one ahead.
+          expect(yield* Queue.take(b.progress)).toEqual({ status: "waiting", ahead: 1 });
+
+          yield* Fiber.interrupt(b.fiber);
+          expect(yield* Queue.take(c.progress)).toEqual({ status: "waiting", ahead: 1 });
+          yield* blender.release;
+          expect((yield* Queue.take(a.progress)).status).toBe("ready");
+          yield* Fiber.join(a.fiber);
+          let next = yield* Queue.take(c.progress);
+          while (next.status === "waiting") next = yield* Queue.take(c.progress);
+          expect(next.status).toBe("converting");
+          yield* blender.started;
+          expect(yield* blender.runs).toHaveLength(2);
+
+          // Cancelling a running conversion stops Blender.
+          yield* Fiber.interrupt(c.fiber);
+          yield* blender.stopped;
+        }).pipe(Effect.provide(layerFor({ blender: path })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("checks a waiting file again when its turn comes, and never converts a swap", () =>
+    Effect.gen(function* () {
+      const blender = yield* standIn;
+      // Only the first run waits to be released, so a second one would be seen, not hang.
+      const path = yield* blender.script(
+        [`if [ ! -e "$C/waited" ]; then : > "$C/waited"; ${WAIT_FOR_RELEASE}; fi`, WRITE_GLB].join(
+          "\n",
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const { root, outside, path, fileSystem } = yield* workspace;
         const a = yield* startConversion({ cwd: root, relativePath: "assembly.blend" });
         expect((yield* Queue.take(a.progress)).status).toBe("converting");
         const b = yield* startConversion({ cwd: root, relativePath: "bracket.blend" });
         expect(yield* Queue.take(b.progress)).toEqual({ status: "waiting", ahead: 1 });
-        const c = yield* startConversion({ cwd: root, relativePath: "bracket-4.blend" });
-        expect(yield* Queue.take(c.progress)).toEqual({ status: "waiting", ahead: 2 });
-        // B hears the announcement C's arrival made, still one ahead.
-        expect(yield* Queue.take(b.progress)).toEqual({ status: "waiting", ahead: 1 });
-
-        yield* Fiber.interrupt(b.fiber);
-        expect(yield* Queue.take(c.progress)).toEqual({ status: "waiting", ahead: 1 });
-        yield* Deferred.succeed(release, undefined);
-        expect((yield* Queue.take(a.progress)).status).toBe("ready");
+        // While it waits, the file becomes a link to one outside the workspace.
+        yield* fileSystem.remove(path.join(root, "bracket.blend"));
+        yield* fileSystem.symlink(path.join(outside, "b.blend"), path.join(root, "bracket.blend"));
+        yield* blender.release;
         yield* Fiber.join(a.fiber);
-        let next = yield* Queue.take(c.progress);
-        while (next.status === "waiting") next = yield* Queue.take(c.progress);
-        expect(next.status).toBe("converting");
-        expect(started).toHaveLength(2);
-
-        // Cancelling a running conversion stops Blender.
-        yield* Fiber.interrupt(c.fiber);
-        yield* Deferred.await(interrupted);
-      }).pipe(Effect.provide(layerFor({ run })));
-    },
+        yield* Fiber.join(b.fiber);
+        // Reads may follow a link out of the workspace now, but a conversion still never runs one.
+        expect(yield* Queue.takeAll(b.progress)).toContainEqual({
+          status: "unavailable",
+          reason: "outsideWorkspace",
+        });
+        expect(yield* blender.runs).toHaveLength(1);
+      }).pipe(Effect.provide(layerFor({ blender: path })));
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
-
-  it.effect("checks a waiting file again when its turn comes, and never converts a swap", () => {
-    const release = Deferred.makeUnsafe<void>();
-    const runs: Array<RunInput> = [];
-    const run: Run = (input) =>
-      Effect.sync(() => runs.push(input)).pipe(
-        Effect.andThen(Deferred.await(release)),
-        Effect.andThen(writeGlb(input)),
-      );
-    return Effect.gen(function* () {
-      const { root, outside, path, fileSystem } = yield* workspace;
-      const a = yield* startConversion({ cwd: root, relativePath: "assembly.blend" });
-      expect((yield* Queue.take(a.progress)).status).toBe("converting");
-      const b = yield* startConversion({ cwd: root, relativePath: "bracket.blend" });
-      expect(yield* Queue.take(b.progress)).toEqual({ status: "waiting", ahead: 1 });
-      // While it waits, the file becomes a link to one outside the workspace.
-      yield* fileSystem.remove(path.join(root, "bracket.blend"));
-      yield* fileSystem.symlink(path.join(outside, "b.blend"), path.join(root, "bracket.blend"));
-      yield* Deferred.succeed(release, undefined);
-      yield* Fiber.join(a.fiber);
-      yield* Fiber.join(b.fiber);
-      // Reads may follow a link out of the workspace now, but a conversion still never runs one.
-      expect(yield* Queue.takeAll(b.progress)).toContainEqual({
-        status: "unavailable",
-        reason: "outsideWorkspace",
-      });
-      expect(runs).toHaveLength(1);
-    }).pipe(Effect.provide(layerFor({ run })));
-  });
 
   it.effect("reports a slow, failed or impossible conversion", () =>
     Effect.gen(function* () {
-      const { root, outside, path } = yield* workspace;
+      const { root, outside, path } = yield* workspaceFiles;
+      const blender = yield* standIn;
       const input = { cwd: root, relativePath: "bracket.blend" };
-      const progress = (layer: ReturnType<typeof layerFor>, value = input) =>
+      const lastStatus = (
+        options: { readonly blender: string; readonly known?: boolean },
+        value = input,
+        meanwhile: Effect.Effect<void> = Effect.void,
+      ) =>
         Effect.gen(function* () {
+          if (options.known !== false) yield* known(root);
           const conversion = yield* BlendConversion.BlendConversion;
           const seen: Array<BlendConversionStatus> = [];
-          yield* conversion.convert(value, (item) => Effect.sync(() => seen.push(item)));
+          const converting = yield* conversion
+            .convert(value, (item) => Effect.sync(() => seen.push(item)))
+            .pipe(Effect.forkChild);
+          yield* meanwhile;
+          yield* Fiber.join(converting);
           return seen.at(-1);
-        }).pipe(Effect.provide(layer));
+        }).pipe(Effect.provide(layerFor(options)));
 
+      // A first conversion gets a minute: just inside it, it still finishes; at it, Blender stops.
+      const firstTry = Duration.minutes(1);
+      const releasable = yield* blender.script(
+        [SAY_STARTED, WAIT_FOR_RELEASE, WRITE_GLB].join("\n"),
+      );
       expect(
-        yield* progress(layerFor({ run: () => Effect.succeed(output({ timedOut: true })) })),
-      ).toEqual({ status: "slow" });
-      expect(
-        yield* progress(
-          layerFor({
-            run: () => Effect.succeed(output({ code: 1 as never, stderr: "Error: no exporter" })),
-          }),
+        yield* lastStatus(
+          { blender: releasable },
+          input,
+          blender.started.pipe(
+            Effect.andThen(TestClock.adjust(Duration.millis(Duration.toMillis(firstTry) - 1))),
+            Effect.andThen(blender.release),
+          ),
         ),
-      ).toEqual({ status: "failed", log: "Error: no exporter" });
-      const never: Run = () => Effect.die("Blender must not run");
-      expect(yield* progress(layerFor({ run: never, blender: null }))).toEqual({
+      ).toMatchObject({ status: "ready" });
+      const hangs = yield* blender.script([SAY_STARTED, "exec sleep 600"].join("\n"));
+      expect(
+        yield* lastStatus(
+          { blender: hangs },
+          input,
+          blender.started.pipe(Effect.andThen(TestClock.adjust(firstTry))),
+        ),
+      ).toEqual({ status: "slow" });
+      const fails = yield* blender.script('echo "Error: no exporter" >&2; exit 1');
+      expect(yield* lastStatus({ blender: fails })).toEqual({
+        status: "failed",
+        log: "Error: no exporter",
+      });
+      expect(yield* blender.runs).toHaveLength(3);
+
+      // None of these runs Blender.
+      const converts = yield* blender.script(WRITE_GLB);
+      expect(yield* lastStatus({ blender: blender.missing })).toEqual({
         status: "unavailable",
         reason: "noBlender",
       });
-      expect(
-        yield* progress(layerFor({ run: never, blender: { path: "/b", version: "4.5.3" } })),
-      ).toEqual({ status: "unavailable", reason: "newerBlender", blenderVersion: "4.5.3" });
-      for (const [layer, value] of [
-        [layerFor({ run: never }), { cwd: root, relativePath: path.join(outside, "b.blend") }],
-        [layerFor({ run: never, known: false }), input],
+      const older = yield* blender.script(WRITE_GLB, "4.5.3");
+      expect(yield* lastStatus({ blender: older })).toEqual({
+        status: "unavailable",
+        reason: "newerBlender",
+        blenderVersion: "4.5.3",
+      });
+      for (const [options, value] of [
+        [{ blender: converts }, { cwd: root, relativePath: path.join(outside, "b.blend") }],
+        [{ blender: converts, known: false }, input],
       ] as const) {
-        expect(yield* progress(layer, value)).toEqual({
+        expect(yield* lastStatus(options, value)).toEqual({
           status: "unavailable",
           reason: "outsideWorkspace",
         });
       }
       // Watching a file it can't convert reports that once and ends the watch.
       const watched: Array<BlendConversionStatus> = [];
-      yield* Effect.flatMap(BlendConversion.BlendConversion, (conversion) =>
-        conversion.watch(input, (status) => Effect.sync(() => watched.push(status))),
-      ).pipe(Effect.provide(layerFor({ run: never, blender: null })));
+      yield* Effect.gen(function* () {
+        yield* known(root);
+        const conversion = yield* BlendConversion.BlendConversion;
+        yield* conversion.watch(input, (status) => Effect.sync(() => watched.push(status)));
+      }).pipe(Effect.provide(layerFor({ blender: blender.missing })));
       expect(watched, "a watch of a file it can't convert").toEqual([
         { status: "unavailable", reason: "noBlender" },
       ]);
+      expect(yield* blender.runs).toHaveLength(3);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("keeps the cache under its size cap, evicting the least recently used first", () =>
     Effect.gen(function* () {
+      const blender = yield* standIn;
+      const converts = yield* blender.script(WRITE_GLB);
       yield* Effect.gen(function* () {
         yield* TestClock.setTime(Date.UTC(2030, 0, 1));
         const { root, fileSystem } = yield* workspace;
@@ -338,9 +498,13 @@ describe("BlendConversion", () => {
         expect((yield* fileSystem.readDirectory(yield* cacheDirectory)).toSorted()).toEqual(
           [names["assembly.blend"], names["bracket-4.blend"]].toSorted(),
         );
-      }).pipe(Effect.provide(layerFor({ run: writeGlb, cacheMaxBytes: 25 })));
+      }).pipe(Effect.provide(layerFor({ blender: converts, cacheMaxBytes: 25 })));
 
       // P7: a GLB larger than the whole cap is never admitted, and every other entry is kept.
+      // The assembly converts to 30 bytes, over the 25 the cache holds.
+      const sized = yield* blender.script(
+        'case "$*" in *assembly.blend*) printf %030d 0 > "$out";; *) ' + WRITE_GLB + ";; esac",
+      );
       yield* Effect.gen(function* () {
         const { root, fileSystem } = yield* workspace;
         const conversion = yield* BlendConversion.BlendConversion;
@@ -357,32 +521,17 @@ describe("BlendConversion", () => {
         expect(statuses.at(-1), "the one past the cap fails").toMatchObject({ status: "failed" });
         // Only the bracket's entry, and no work folder left behind.
         expect(yield* fileSystem.readDirectory(yield* cacheDirectory)).toEqual(kept);
-      }).pipe(
-        Effect.provide(
-          layerFor({
-            cacheMaxBytes: 25,
-            // The assembly converts to 30 bytes, over the 25 the cache holds.
-            run: (input) =>
-              Effect.gen(function* () {
-                const fileSystem = yield* FileSystem.FileSystem;
-                const large = input.args.some((arg) => arg.endsWith("assembly.blend"));
-                yield* fileSystem.writeFileString(input.args.at(-1)!, "x".repeat(large ? 30 : 10));
-                return output();
-              }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
-          }),
-        ),
-      );
-    }),
+      }).pipe(Effect.provide(layerFor({ blender: sized, cacheMaxBytes: 25 })));
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect(
     "while watched, converts again when the file or a file it links changes, until it is closed",
-    () => {
-      const runs: Array<RunInput> = [];
-      const run: Run = (input) =>
-        Effect.sync(() => runs.push(input)).pipe(Effect.andThen(writeGlb(input)));
-      return Effect.gen(function* () {
+    () =>
+      Effect.gen(function* () {
         const { watcher, opened, closed, signal } = yield* makeWatcher;
+        const blender = yield* standIn;
+        const converts = yield* blender.script(WRITE_GLB);
         yield* Effect.gen(function* () {
           const { root, path, fileSystem } = yield* workspace;
           const assembly = yield* fileSystem.realPath(path.join(root, "assembly.blend"));
@@ -415,111 +564,124 @@ describe("BlendConversion", () => {
             expect.objectContaining({ status: "converting", changed: "parts-5.blend" }),
             expect.objectContaining({ status: "ready", changed: "parts-5.blend" }),
           ]);
-          expect(runs).toHaveLength(3);
+          expect(yield* blender.runs).toHaveLength(3);
 
           // Closing the preview ends the subscription, and with it the watch.
           yield* Queue.take(opened);
           yield* Fiber.interrupt(live.fiber);
           expect(yield* Queue.take(closed)).toEqual([assembly, parts]);
-        }).pipe(Effect.provide(layerFor({ run, watcher })));
-      });
-    },
+        }).pipe(Effect.provide(layerFor({ blender: converts, watcher })));
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect(
     "converts a file replaced with one of the same size and time, never the cached one",
     () =>
-      Effect.gen(function* () {
-        const { root, path, fileSystem } = yield* workspace;
-        const file = path.join(root, "bracket.blend");
-        const at = Date.UTC(2031, 0, 1);
-        yield* touchFile(file, at);
-        const input = { cwd: root, relativePath: "bracket.blend" };
-        expect(yield* convertAll(input)).toEqual(["converting", "ready"]);
-        // A checkout writes another file in its place, with the same size and time.
-        const replacement = path.join(root, "bracket.blend.new");
-        yield* fileSystem.copyFile(file, replacement);
-        yield* touchFile(replacement, at);
-        yield* fileSystem.rename(replacement, file);
-        expect(yield* convertAll(input)).toEqual(["converting", "ready"]);
-        // A once-only conversion converts it, and hears of no change after.
-        const once = yield* startConversion({ ...input, once: true }, "watch");
-        expect((yield* Queue.take(once.progress)).status).toBe("ready");
-        yield* Fiber.join(once.fiber);
-      }).pipe(Effect.provide(layerFor({ run: writeGlb }))),
+      withGlbWriter(
+        Effect.gen(function* () {
+          const { root, path, fileSystem } = yield* workspace;
+          const file = path.join(root, "bracket.blend");
+          const at = Date.UTC(2031, 0, 1);
+          yield* touchFile(file, at);
+          const input = { cwd: root, relativePath: "bracket.blend" };
+          expect(yield* convertAll(input)).toEqual(["converting", "ready"]);
+          // A checkout writes another file in its place, with the same size and time.
+          const replacement = path.join(root, "bracket.blend.new");
+          yield* fileSystem.copyFile(file, replacement);
+          yield* touchFile(replacement, at);
+          yield* fileSystem.rename(replacement, file);
+          expect(yield* convertAll(input)).toEqual(["converting", "ready"]);
+          // A once-only conversion converts it, and hears of no change after.
+          const once = yield* startConversion({ ...input, once: true }, "watch");
+          expect((yield* Queue.take(once.progress)).status).toBe("ready");
+          yield* Fiber.join(once.fiber);
+        }),
+      ),
   );
 
   it.effect(
     "converts a file saved past the size limit only when asked, judged by its size now",
     () =>
-      Effect.gen(function* () {
-        const { root, path, fileSystem } = yield* workspace;
-        const byteLength = BLEND_LARGE_FILE_BYTES + 1;
-        yield* fileSystem.truncate(path.join(root, "bracket.blend"), byteLength);
-        const input = { cwd: root, relativePath: "bracket.blend" };
-        const watched = yield* startConversion(input, "watch");
-        expect(yield* Queue.take(watched.progress)).toEqual({ status: "large", byteLength });
-        yield* Fiber.join(watched.fiber);
-        expect(yield* convertAll(input)).toEqual(["converting", "ready"]);
-      }).pipe(Effect.provide(layerFor({ run: writeGlb }))),
+      withGlbWriter(
+        Effect.gen(function* () {
+          const { root, path, fileSystem } = yield* workspace;
+          const byteLength = BLEND_LARGE_FILE_BYTES + 1;
+          yield* fileSystem.truncate(path.join(root, "bracket.blend"), byteLength);
+          const input = { cwd: root, relativePath: "bracket.blend" };
+          const watched = yield* startConversion(input, "watch");
+          expect(yield* Queue.take(watched.progress)).toEqual({ status: "large", byteLength });
+          yield* Fiber.join(watched.fiber);
+          expect(yield* convertAll(input)).toEqual(["converting", "ready"]);
+        }),
+      ),
   );
 
   it.effect(
     "converts a compressed file small on disk only when asked, once it inflates past the limit or may",
     () =>
-      Effect.gen(function* () {
-        const { root, path, fileSystem } = yield* workspace;
-        const file = path.join(root, "bracket-4.blend");
-        const bytes = NodeZlib.zstdDecompressSync(yield* fileSystem.readFile(file));
-        // A block of zeros past the limit right after the header, which zstd packs small.
-        const block = new Uint8Array(24);
-        block.set(new TextEncoder().encode("DATA"));
-        new DataView(block.buffer).setInt32(4, BLEND_LARGE_FILE_BYTES + 1, true);
-        const zeros = Buffer.alloc(16 * 1024 * 1024);
-        const packed = Buffer.concat(
-          yield* Effect.promise(() =>
-            NodeStream.Readable.from(
-              (function* () {
-                yield Buffer.from(bytes.subarray(0, 12));
-                yield Buffer.from(block);
-                for (let left = BLEND_LARGE_FILE_BYTES + 1; left > 0; left -= zeros.byteLength) {
-                  yield zeros.subarray(0, Math.min(left, zeros.byteLength));
-                }
-                yield Buffer.from(bytes.subarray(12));
-              })(),
-            )
-              .pipe(NodeZlib.createZstdCompress())
-              .toArray(),
-          ),
-        );
-        expect(packed.byteLength).toBeLessThan(BLEND_LARGE_FILE_BYTES);
-        yield* fileSystem.writeFile(file, packed);
-        const input = { cwd: root, relativePath: "bracket-4.blend" };
-        const watched = yield* startConversion(input, "watch");
-        expect(yield* Queue.take(watched.progress)).toEqual({
-          status: "large",
-          byteLength: packed.byteLength,
-        });
-        yield* Fiber.join(watched.fiber);
-        expect(yield* convertAll(input)).toEqual(["converting", "ready"]);
+      withGlbWriter(
+        Effect.gen(function* () {
+          const { root, path, fileSystem } = yield* workspace;
+          const file = path.join(root, "bracket-4.blend");
+          const bytes = NodeZlib.zstdDecompressSync(yield* fileSystem.readFile(file));
+          // A block of zeros past the limit right after the header, which zstd packs small.
+          const block = new Uint8Array(24);
+          block.set(new TextEncoder().encode("DATA"));
+          new DataView(block.buffer).setInt32(4, BLEND_LARGE_FILE_BYTES + 1, true);
+          const zeros = Buffer.alloc(16 * 1024 * 1024);
+          const packed = Buffer.concat(
+            yield* Effect.promise(() =>
+              NodeStream.Readable.from(
+                (function* () {
+                  yield Buffer.from(bytes.subarray(0, 12));
+                  yield Buffer.from(block);
+                  for (let left = BLEND_LARGE_FILE_BYTES + 1; left > 0; left -= zeros.byteLength) {
+                    yield zeros.subarray(0, Math.min(left, zeros.byteLength));
+                  }
+                  yield Buffer.from(bytes.subarray(12));
+                })(),
+              )
+                .pipe(NodeZlib.createZstdCompress())
+                .toArray(),
+            ),
+          );
+          expect(packed.byteLength).toBeLessThan(BLEND_LARGE_FILE_BYTES);
+          yield* fileSystem.writeFile(file, packed);
+          const input = { cwd: root, relativePath: "bracket-4.blend" };
+          const watched = yield* startConversion(input, "watch");
+          expect(yield* Queue.take(watched.progress)).toEqual({
+            status: "large",
+            byteLength: packed.byteLength,
+          });
+          yield* Fiber.join(watched.fiber);
+          expect(yield* convertAll(input)).toEqual(["converting", "ready"]);
 
-        // Read only as far as the details' memory budget, its size once inflated still unknown:
-        // asked first as well. Five 16 MiB blocks the read keeps, past its 64 MiB.
-        const kept = new Uint8Array(24 + 16 * 1024 * 1024);
-        kept.set(new TextEncoder().encode("ID"));
-        new DataView(kept.buffer).setInt32(4, 16 * 1024 * 1024, true);
-        const unknown = NodeZlib.zstdCompressSync(
-          Buffer.concat([bytes.subarray(0, 12), kept, kept, kept, kept, kept, bytes.subarray(12)]),
-        );
-        yield* fileSystem.writeFile(path.join(root, "unknown.blend"), unknown);
-        const unsized = { cwd: root, relativePath: "unknown.blend" };
-        const asked = yield* startConversion(unsized, "watch");
-        expect(yield* Queue.take(asked.progress)).toEqual({
-          status: "large",
-          byteLength: unknown.byteLength,
-        });
-        yield* Fiber.join(asked.fiber);
-      }).pipe(Effect.provide(layerFor({ run: writeGlb }))),
+          // Read only as far as the details' memory budget, its size once inflated still unknown:
+          // asked first as well. Five 16 MiB blocks the read keeps, past its 64 MiB.
+          const kept = new Uint8Array(24 + 16 * 1024 * 1024);
+          kept.set(new TextEncoder().encode("ID"));
+          new DataView(kept.buffer).setInt32(4, 16 * 1024 * 1024, true);
+          const unknown = NodeZlib.zstdCompressSync(
+            Buffer.concat([
+              bytes.subarray(0, 12),
+              kept,
+              kept,
+              kept,
+              kept,
+              kept,
+              bytes.subarray(12),
+            ]),
+          );
+          yield* fileSystem.writeFile(path.join(root, "unknown.blend"), unknown);
+          const unsized = { cwd: root, relativePath: "unknown.blend" };
+          const asked = yield* startConversion(unsized, "watch");
+          expect(yield* Queue.take(asked.progress)).toEqual({
+            status: "large",
+            byteLength: unknown.byteLength,
+          });
+          yield* Fiber.join(asked.fiber);
+        }),
+      ),
   );
 
   it.effect("never watches a linked library among the server's own files", () =>
@@ -536,7 +698,7 @@ describe("BlendConversion", () => {
         const live = yield* startConversion({ cwd: root, relativePath: "assembly.blend" }, "watch");
         expect(yield* Queue.take(opened)).toEqual([assembly]);
         yield* Fiber.interrupt(live.fiber);
-      }).pipe(Effect.provide(layerFor({ run: writeGlb, watcher })));
+      }).pipe((effect) => withGlbWriter(effect, { watcher }));
     }),
   );
 });
@@ -589,18 +751,22 @@ describe.skipIf(blenderOnPath === undefined)("BlendConversion with a real Blende
     "converts a real .blend to a GLB with its scripts off, and again once a file it links is saved",
     () =>
       Effect.gen(function* () {
-        const runner = yield* ProcessRunner.ProcessRunner.pipe(
-          Effect.provide(ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer))),
-        );
         const version = /Blender (\d+\.\d+\.\d+)/.exec(
           NodeChildProcess.execFileSync(blenderOnPath!, ["--version"], {
             encoding: "utf8",
             timeout: 60_000,
           }),
         )![1]!;
-        const runs: Array<RunInput> = [];
-        const run: Run = (input) =>
-          Effect.sync(() => runs.push(input)).pipe(Effect.andThen(runner.run(input)));
+        // Blender, through a script that notes how its first run was started.
+        const blender = yield* standIn;
+        const noted = (name: string) => NodePath.join(blender.dir, name);
+        const wrapper = yield* blender.script(
+          [
+            'if [ ! -e "$C/env" ]; then /usr/bin/env > "$C/env"; pwd > "$C/cwd"; printf "%s\\n" "$@" > "$C/args"; fi',
+            `exec '${blenderOnPath}' "$@"`,
+          ].join("\n"),
+          version,
+        );
         yield* Effect.gen(function* () {
           const { root, path, fileSystem } = yield* workspace;
           const parts = path.join(root, "parts.blend");
@@ -648,7 +814,7 @@ bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(main)})
           );
           // Scripts in the file never ran: Blender was told so before it opened the file.
           expect(NodeFS.existsSync(marker)).toBe(false);
-          const args = runs[0]!.args;
+          const args = NodeFS.readFileSync(noted("args"), "utf8").trimEnd().split("\n");
           expect(args).toContain("--disable-autoexec");
           expect(args.indexOf("--disable-autoexec")).toBeLessThan(
             args.indexOf(yield* fileSystem.realPath(main)),
@@ -656,17 +822,23 @@ bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(main)})
           // Blender ran privately: only this environment, its temp files and settings in a work
           // folder of its own, never T3's variables, and the folder is gone once it is done.
           const cacheDir = yield* cacheDirectory;
-          expect(runs[0]!.timeout, "a conversion is time-limited").toEqual(
-            BlendConversion.CONVERSION_TIME_LIMIT,
+          const env = Object.fromEntries(
+            NodeFS.readFileSync(noted("env"), "utf8")
+              .trimEnd()
+              .split("\n")
+              .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
           );
-          expect(runs[0]!.replaceEnv, "only this environment").toBe(true);
-          expect(runs[0]!.env).toMatchObject({
+          expect(env, "only this environment").toMatchObject({
             PATH: "/bin",
             TMPDIR: expect.stringContaining(cacheDir),
             BLENDER_USER_CONFIG: expect.stringContaining(cacheDir),
           });
-          expect(runs[0]!.env?.T3CODE_HOME, "no T3 variables").toBeUndefined();
-          expect(runs[0]!.cwd, "its private folder, never the file's").toContain(cacheDir);
+          expect(env.T3CODE_HOME, "no T3 variables").toBeUndefined();
+          expect(env.HOME, "nothing else of the server's environment").toBeUndefined();
+          expect(
+            NodeFS.readFileSync(noted("cwd"), "utf8"),
+            "its private folder, never the file's",
+          ).toContain(cacheDir);
           expect(
             (yield* fileSystem.readDirectory(cacheDir)).filter((name) => name.startsWith(".")),
             "the work folder is gone",
@@ -682,8 +854,8 @@ bpy.data.objects["Part"].location.z = 2
 bpy.ops.wm.save_mainfile()
 `);
           expect((yield* converted).map(({ status }) => status)).toEqual(["converting", "ready"]);
-          expect(runs).toHaveLength(2);
-        }).pipe(Effect.provide(layerFor({ run, blender: { path: blenderOnPath!, version } })));
-      }).pipe(Effect.scoped),
+          expect(yield* blender.runs).toHaveLength(2);
+        }).pipe(Effect.provide(layerFor({ blender: wrapper })));
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 });
