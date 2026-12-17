@@ -37,8 +37,6 @@ export class Machine {
   onLaunch: ((run: MachineRun) => Effect.Effect<void>) | undefined;
   /** Held open just after a launch has started its run, until the test opens it. */
   launchGate: Deferred.Deferred<void> | undefined;
-  /** Runs as the queue asks whether a process is alive, before it answers. */
-  onAlive: ((process: HeavyRunHost.ProcessRef) => Effect.Effect<void>) | undefined;
   /** Holds every read of free memory, as a machine too loaded to answer would. */
   memoryGate: Deferred.Deferred<void> | undefined;
   private nextPid = 5000;
@@ -80,10 +78,7 @@ export class Machine {
         machine.memoryGate === undefined ? Effect.void : Deferred.await(machine.memoryGate),
       ).pipe(Effect.map(() => machine.available)),
       self: { pid, startTime: "boot" },
-      isAlive: (process) =>
-        (machine.onAlive?.(process) ?? Effect.void).pipe(
-          Effect.map(() => !machine.dead.has(process.pid)),
-        ),
+      isAlive: (process) => Effect.sync(() => !machine.dead.has(process.pid)),
       isStopped: () => Effect.succeed(false),
       readMemory: (group) => Effect.sync(() => machine.runs.get(group)?.memory ?? {}),
       findScope: (unit) =>

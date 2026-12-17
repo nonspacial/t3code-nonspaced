@@ -248,6 +248,8 @@ interface ServerInput {
   readonly adopted?: Array<Parameters<HeavyRunQueue.HeavyRunQueue["Service"]["adopt"]>[0]>;
   readonly startup?: Layer.Layer<ServerRuntimeStartup.ServerRuntimeStartup>;
   readonly pause?: Pause;
+  /** Runs each time the queue has answered a status read, before the reader goes on. */
+  readonly afterStatus?: () => Effect.Effect<void>;
   /** A queue already opened, as by a test that locks its files once it has. */
   readonly queue?: Layer.Layer<HeavyRunQueue.HeavyRunQueue>;
 }
@@ -256,15 +258,17 @@ interface ServerInput {
 const serverQueue = (input: ServerInput) => {
   const queue = input.queue ?? layerQueue(input.root, input.machine, input.pid ?? 1);
   const adopted = input.adopted;
-  return adopted === undefined
+  const afterStatus = input.afterStatus;
+  return adopted === undefined && afterStatus === undefined
     ? queue
     : Layer.effect(
         HeavyRunQueue.HeavyRunQueue,
         Effect.map(HeavyRunQueue.HeavyRunQueue, (real) =>
           HeavyRunQueue.HeavyRunQueue.of({
             ...real,
+            status: real.status.pipe(Effect.tap(() => afterStatus?.() ?? Effect.void)),
             adopt: (run) => {
-              adopted.push(run);
+              adopted?.push(run);
               if (input.watch !== undefined) {
                 Queue.offerUnsafe(input.watch, { kind: "adopted", id: run.id });
               }
@@ -674,10 +678,17 @@ describe("heavy_run", () => {
       const root = yield* workspace;
       const watch = yield* watching;
       const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
+      const ended = yield* Deferred.make<void>();
+      // It ends just after the cancel's look found it running.
+      const after: { run?: MachineRun; looked?: boolean } = {};
+      const afterStatus = () => {
+        if (after.run === undefined || after.looked === true) return Effect.void;
+        after.looked = true;
+        return machine.end(after.run, 0).pipe(Effect.andThen(Deferred.await(ended)));
+      };
       yield* Effect.gen(function* () {
         const queue = yield* HeavyRunQueue.HeavyRunQueue;
         // This thread's run, which another server of the home follows.
-        const ended = yield* Deferred.make<void>();
         yield* queue
           .request({ id: "ended1", holder: threadId, command: "make", args: ["render"] })
           .pipe(
@@ -686,19 +697,15 @@ describe("heavy_run", () => {
             ),
             Effect.forkScoped,
           );
-        const run = yield* untilLaunched(watch);
-        // It ends just after the cancel's look found it running.
-        let looked = false;
-        machine.onAlive = (process) => {
-          if (looked || process.pid !== run.pid) return Effect.void;
-          looked = true;
-          return machine.end(run, 0).pipe(Effect.andThen(Deferred.await(ended)));
-        };
+        after.run = yield* untilLaunched(watch);
         const result = yield* call({ cancel: "ended1" });
-        expect(looked).toBe(true);
+        expect(after.looked).toBe(true);
         expect(result.isError).toBe(true);
         expect(JSON.stringify(result.content)).toContain("no waiting or running heavy run");
-      }).pipe(Effect.scoped, Effect.provide(serverLayer({ root, machine, sends: [], watch })));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(serverLayer({ root, machine, sends: [], watch, afterStatus })),
+      );
     }).pipe(Effect.scoped),
   );
 
