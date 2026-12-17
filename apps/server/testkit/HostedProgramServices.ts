@@ -22,11 +22,16 @@ import * as WorkspacePaths from "../src/workspace/WorkspacePaths.ts";
 
 const layerBlenderDetection = BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer));
 
-const layerHostedBlenderSetup = HostedBlenderSetup.layer.pipe(
-  Layer.provide(HiddenDisplayBinary.layer),
-  Layer.provide(layerBlenderDetection),
-  Layer.provide(ProcessRunner.layer),
-);
+/** Hosted Blender's real setup, reading `/etc`, `/dev` and `/proc` under `systemRoot`. */
+const layerHostedBlenderSetupAt = (systemRoot: string) =>
+  Layer.effect(
+    HostedBlenderSetup.HostedBlenderSetup,
+    HostedBlenderSetup.makeWith({ systemRoot }),
+  ).pipe(
+    Layer.provide(HiddenDisplayBinary.layer),
+    Layer.provide(layerBlenderDetection),
+    Layer.provide(ProcessRunner.layer),
+  );
 
 const layerProgramBudgets = ProgramBudgets.layer.pipe(Layer.provide(GpuMemory.layer));
 
@@ -37,10 +42,10 @@ const layerProgramTested = Layer.effect(
 
 type DesktopBlenderLayer = Layer.Layer<DesktopBlender.DesktopBlender, never, FileSystem.FileSystem>;
 
-const layerHostedProgram = (desktopBlender: DesktopBlenderLayer) =>
+const layerHostedProgram = (desktopBlender: DesktopBlenderLayer, systemRoot: string) =>
   HostedProgram.layer.pipe(
     Layer.provide(layerProgramTested),
-    Layer.provideMerge(layerHostedBlenderSetup),
+    Layer.provideMerge(layerHostedBlenderSetupAt(systemRoot)),
     Layer.provideMerge(layerProgramBudgets),
     Layer.provide(HiddenDisplayBinary.layer),
     Layer.provide(desktopBlender),
@@ -67,9 +72,16 @@ const layerProfiles = HostedProgramProfiles.layerFeedingAgentProfiles.pipe(
 export const makeHostedProgramServices = (options?: {
   /** The desktop Blender a master's open asks first; the machine's, which tests may not reach. */
   readonly desktopBlender?: DesktopBlenderLayer;
+  /** Where setup reads the host's `/etc`, `/dev` and `/proc`; the machine's own by default. */
+  readonly systemRoot?: string;
 }) =>
   ProgramMcpProxy.layer.pipe(
-    Layer.provideMerge(layerHostedProgram(options?.desktopBlender ?? DesktopBlender.layer)),
+    Layer.provideMerge(
+      layerHostedProgram(
+        options?.desktopBlender ?? DesktopBlender.layer,
+        options?.systemRoot ?? "/",
+      ),
+    ),
     Layer.provideMerge(layerProfiles),
   );
 

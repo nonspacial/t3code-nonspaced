@@ -207,6 +207,9 @@ it.live("lets only a session that can operate terminals take control and send in
     expect(
       helperCommands().filter((command) => command.type === "key" || command.type === "keymap"),
     ).toEqual([{ type: "key", code: 30, pressed: true }]);
+    // Letting go reaches the program's viewers: control is anyone's again.
+    yield* operator.send({ type: "releaseControl" });
+    expect((yield* operator.next("control")).controller).toBe("unclaimed");
   }).pipe(Effect.scoped),
 );
 

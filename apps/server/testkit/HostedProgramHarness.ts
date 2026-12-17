@@ -174,8 +174,9 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.make")(func
   options: HostedProgramHostOptions = {},
 ) {
   const dir = yield* tempDir("t3-hosted-host-");
-  // Hosted Blender's setup host: Blender 5.0.1, labwc and GStreamer on its PATH.
-  const { bin, blender } = makeFakeBlenderHost(dir);
+  // Hosted Blender's setup host: Blender 5.0.1, labwc and GStreamer on its PATH, and its own
+  // `/etc` and `/dev`, so setup never reads this machine's.
+  const { bin, blender, root } = makeFakeBlenderHost(dir);
   const workspace = NodePath.join(dir, "workspace");
   const standIn = NodePath.join(dir, "stand-in");
   for (const folder of [workspace, standIn]) NodeFS.mkdirSync(folder, { recursive: true });
@@ -274,7 +275,7 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.make")(func
     HostedBlenderAgents.layerFollowSetup,
     HostedProgramProfileConfirmations.layer.pipe(Layer.provideMerge(HostedProgramSetup.layer)),
   ).pipe(
-    Layer.provideMerge(makeHostedProgramServices({ desktopBlender })),
+    Layer.provideMerge(makeHostedProgramServices({ desktopBlender, systemRoot: root })),
     Layer.provideMerge(McpProviderSessions.layer),
     Layer.provideMerge(recording),
     Layer.provideMerge(base),
