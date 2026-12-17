@@ -130,7 +130,7 @@ const layerHostedProgram = (
     Layer.provide(NetService.layer),
   );
 
-const layerHostedBlenderAgents = HostedBlenderAgents.layer.pipe(
+export const layerHostedBlenderAgents = HostedBlenderAgents.layer.pipe(
   Layer.provideMerge(ProgramAgentSettings.layer),
   Layer.provideMerge(layerAgentProfiles()),
   Layer.provide(NetService.layer),
