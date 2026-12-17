@@ -231,9 +231,17 @@ const liveness = (viewer: Viewer) =>
 
 it.live("serves each profile's program on its own route, and only Blender on the old route", () =>
   Effect.gen(function* () {
-    const { connect, service, helperCommands, watched } = yield* runningBlender({
-      watchInput: true,
-    });
+    const { service, helperCommands } = yield* makeHostedProgramHost(threadId);
+    const watched = yield* watchingInput(service);
+    const connect = yield* streamServer(watched.service);
+    // Nothing runs in the thread yet: Blender's route closes with the stopped code.
+    const none = yield* connect([AuthOrchestrationReadScope]);
+    expect(yield* none.closed).toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
+    yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
+    yield* service.threadState(threadId).pipe(
+      Stream.filter((state) => state.status === "running"),
+      Stream.runHead,
+    );
     // The thread's master too, which only a viewer asking for it reaches.
     yield* service.openMaster({ threadId, relativePath: "scene.blend" });
     yield* service.masterState(threadId).pipe(
@@ -275,6 +283,7 @@ it.live("serves each profile's program on its own route, and only Blender on the
     expect(yield* freecad.closed).toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
     expect(watched.attaches).toEqual([
       [threadId, "working", "blender"],
+      [threadId, "working", "blender"],
       [threadId, "master", "blender"],
       [threadId, "working", "blender"],
       [threadId, "working", "freecad"],
@@ -287,16 +296,7 @@ it.live("serves each profile's program on its own route, and only Blender on the
       const viewer = yield* connect([AuthOrchestrationReadScope], unknown);
       expect(yield* viewer.closed, unknown).not.toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
     }
-    expect(watched.attaches, "attached for a route no program has").toHaveLength(4);
-  }).pipe(Effect.scoped),
-);
-
-it.live("closes with the stopped code when the thread has no hosted Blender", () =>
-  Effect.gen(function* () {
-    const host = yield* makeHostedProgramHost(threadId);
-    const connect = yield* streamServer(host.service);
-    const viewer = yield* connect([AuthOrchestrationReadScope]);
-    expect(yield* viewer.closed).toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
+    expect(watched.attaches, "attached for a route no program has").toHaveLength(5);
   }).pipe(Effect.scoped),
 );
 

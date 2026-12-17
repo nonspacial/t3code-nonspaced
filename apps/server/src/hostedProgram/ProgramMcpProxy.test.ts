@@ -1469,40 +1469,52 @@ describe("ProgramMcpProxy, for another profile's registered MCP", () => {
     ),
   );
 
-  it.live("answers no discovery once agents are switched off for the profile", () =>
-    run(
-      Effect.gen(function* () {
-        const t = yield* programSetup();
-        yield* t.startSession(a);
-        // The capture the person's save took is in; from here on nothing may run it again.
-        yield* t.ask(a, "working", { method: "tools/list" });
-        const before = t.runs().length;
-        yield* t.switchAgents("fakecad", false);
-        const [listed] = yield* t.ask(a, "working", { method: "tools/list" });
-        assert.strictEqual(
-          listed?.error.message,
-          'The user switched off "Allow agents" for FakeCAD in Settings › Hosted programs.',
-        );
-        assert.strictEqual(t.runs().length, before, "no discovery runs for it");
-      }),
-    ),
+  it.live(
+    "answers no discovery, and starts none for a tool call, once agents are switched off for the profile",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const t = yield* programSetup();
+          yield* t.startSession(a);
+          yield* t.openFakecad();
+          // The capture the person's save took is in; from here on nothing may run it again.
+          yield* t.ask(a, "working", { method: "tools/list" });
+          const before = t.runs().length;
+          yield* t.switchAgents("fakecad", false);
+          const [listed] = yield* t.ask(a, "working", { method: "tools/list" });
+          assert.strictEqual(
+            listed?.error.message,
+            'The user switched off "Allow agents" for FakeCAD in Settings › Hosted programs.',
+          );
+          const refused = yield* t.callTool(a, "working", "inspect");
+          assert.include(refused?.error.message, 'switched off "Allow agents" for FakeCAD');
+          assert.strictEqual(t.runs().length, before, "no discovery runs for it");
+        }),
+      ),
   );
 
-  it.live("refuses a tool taken off the read-only list for a session that started with it on", () =>
-    run(
-      Effect.gen(function* () {
-        const t = yield* programSetup();
-        yield* t.startSession(a, true, ["inspect", "draw"]);
-        yield* t.openFakecad();
-        const refused = yield* t.callTool(a, "working", "draw");
-        assert.include(
-          refused?.error.message,
-          "draw is no longer one of FakeCAD's read-only tools",
-        );
-        const read = yield* t.callTool(a, "working", "inspect");
-        assert.include(read?.result.content[0].text, '"tool":"inspect"');
-      }),
-    ),
+  it.live(
+    "refuses a tool moved on or off the read-only list since the session started, until it restarts",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const t = yield* programSetup();
+          yield* t.startSession(a, true, ["inspect", "draw"]);
+          yield* t.openFakecad();
+          const refused = yield* t.callTool(a, "working", "draw");
+          assert.include(
+            refused?.error.message,
+            "draw is no longer one of FakeCAD's read-only tools",
+          );
+          const read = yield* t.callTool(a, "working", "inspect");
+          assert.include(read?.result.content[0].text, '"tool":"inspect"');
+          // The other way: a write the profile made read-only since a session started without it.
+          yield* t.saveProfile({ ...t.mcp, readOnlyTools: ["inspect", "draw"] });
+          yield* t.startSession(a, true, ["inspect"]);
+          const write = yield* t.callTool(a, "working", "draw");
+          assert.include(write?.error.message, "draw became one of FakeCAD's read-only tools");
+        }),
+      ),
   );
 
   /** A call to `tool` that has started in the server, with its messages after the first. */
@@ -1526,43 +1538,35 @@ describe("ProgramMcpProxy, for another profile's registered MCP", () => {
     assert.strictEqual(decode(yield* Queue.take(messages)).method, "notifications/progress");
   });
 
-  it.live("holds the program's agent lock from a call's admission to its answer", () =>
-    run(
-      Effect.gen(function* () {
-        const t = yield* programSetup();
-        yield* t.startSession(a);
-        yield* t.openFakecad();
-        // A write and a read-only tool alike: held while the server has the call, let go once
-        // it answers as usual.
-        for (const tool of ["draw", "inspect"]) {
-          NodeFS.writeFileSync(t.gate, "");
-          const calling = yield* t.callTool(a, "working", tool).pipe(Effect.forkChild);
+  it.live(
+    "holds the program's agent lock from a call's admission to its answer, and after a cancel until the server answers the cancelled call",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const t = yield* programSetup();
+          yield* t.startSession(a);
+          yield* t.openFakecad();
+          // A write and a read-only tool alike: held while the server has the call, let go once
+          // it answers as usual.
+          for (const tool of ["draw", "inspect"]) {
+            NodeFS.writeFileSync(t.gate, "");
+            const calling = yield* t.callTool(a, "working", tool).pipe(Effect.forkChild);
+            yield* t.fakecadState((state) => state?.agentActing === true);
+            NodeFS.rmSync(t.gate);
+            const answer = yield* Fiber.join(calling);
+            assert.include(answer?.result.content[0].text, `"tool":"${tool}"`);
+            yield* t.fakecadState((state) => state?.agentActing === false);
+          }
+          yield* startHanging(t, "hangAnswersCancel", "c1");
           yield* t.fakecadState((state) => state?.agentActing === true);
-          NodeFS.rmSync(t.gate);
-          const answer = yield* Fiber.join(calling);
-          assert.include(answer?.result.content[0].text, `"tool":"${tool}"`);
+          yield* t.send(a, { method: "notifications/cancelled", params: { requestId: "c1" } });
+          // The client has its answer; the program is the person's again once the server says
+          // the call stopped.
           yield* t.fakecadState((state) => state?.agentActing === false);
-        }
-      }),
-    ),
-  );
-
-  it.live("keeps the agent lock after a cancel until the server answers the cancelled call", () =>
-    run(
-      Effect.gen(function* () {
-        const t = yield* programSetup();
-        yield* t.startSession(a);
-        yield* t.openFakecad();
-        yield* startHanging(t, "hangAnswersCancel", "c1");
-        yield* t.fakecadState((state) => state?.agentActing === true);
-        yield* t.send(a, { method: "notifications/cancelled", params: { requestId: "c1" } });
-        // The client has its answer; the program is the person's again once the server says
-        // the call stopped.
-        yield* t.fakecadState((state) => state?.agentActing === false);
-        yield* t.callTool(a, "working", "inspect");
-        assert.strictEqual(t.spawned().length, 1, "the server keeps running");
-      }),
-    ),
+          yield* t.callTool(a, "working", "inspect");
+          assert.strictEqual(t.spawned().length, 1, "the server keeps running");
+        }),
+      ),
   );
 
   it.effect("stops a server that keeps running a cancelled call past the grace", () =>
@@ -1579,36 +1583,6 @@ describe("ProgramMcpProxy, for another profile's registered MCP", () => {
         yield* TestClock.adjust("1 second");
         yield* t.spawned()[0]!.exit;
         yield* t.fakecadState((state) => state?.agentActing === false);
-      }),
-    ),
-  );
-
-  it.live("starts no discovery for a tool call while agents are switched off", () =>
-    run(
-      Effect.gen(function* () {
-        const t = yield* programSetup();
-        yield* t.startSession(a);
-        yield* t.openFakecad();
-        // The capture the person's save took is in; from here on nothing may run it again.
-        yield* t.ask(a, "working", { method: "tools/list" });
-        const before = t.runs().length;
-        yield* t.switchAgents("fakecad", false);
-        const refused = yield* t.callTool(a, "working", "inspect");
-        assert.include(refused?.error.message, 'switched off "Allow agents" for FakeCAD');
-        assert.strictEqual(t.runs().length, before);
-      }),
-    ),
-  );
-
-  it.live("refuses a write made read-only since the session started, until it restarts", () =>
-    run(
-      Effect.gen(function* () {
-        const t = yield* programSetup();
-        yield* t.saveProfile({ ...t.mcp, readOnlyTools: ["inspect", "draw"] });
-        yield* t.startSession(a, true, ["inspect"]);
-        yield* t.openFakecad();
-        const refused = yield* t.callTool(a, "working", "draw");
-        assert.include(refused?.error.message, "draw became one of FakeCAD's read-only tools");
       }),
     ),
   );

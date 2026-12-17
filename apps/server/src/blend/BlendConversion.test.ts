@@ -600,7 +600,7 @@ describe("BlendConversion", () => {
   );
 
   it.effect(
-    "converts a file saved past the size limit only when asked, judged by its size now",
+    "converts a file past the size limit, on disk or once inflated, only when asked, judged by its size now",
     () =>
       withGlbWriter(
         Effect.gen(function* () {
@@ -612,16 +612,8 @@ describe("BlendConversion", () => {
           expect(yield* Queue.take(watched.progress)).toEqual({ status: "large", byteLength });
           yield* Fiber.join(watched.fiber);
           expect(yield* convertAll(input)).toEqual(["converting", "ready"]);
-        }),
-      ),
-  );
 
-  it.effect(
-    "converts a compressed file small on disk only when asked, once it inflates past the limit or may",
-    () =>
-      withGlbWriter(
-        Effect.gen(function* () {
-          const { root, path, fileSystem } = yield* workspace;
+          // A compressed file small on disk, once it inflates past the limit or may.
           const file = path.join(root, "bracket-4.blend");
           const bytes = NodeZlib.zstdDecompressSync(yield* fileSystem.readFile(file));
           // A block of zeros past the limit right after the header, which zstd packs small.
@@ -647,14 +639,14 @@ describe("BlendConversion", () => {
           );
           expect(packed.byteLength).toBeLessThan(BLEND_LARGE_FILE_BYTES);
           yield* fileSystem.writeFile(file, packed);
-          const input = { cwd: root, relativePath: "bracket-4.blend" };
-          const watched = yield* startConversion(input, "watch");
-          expect(yield* Queue.take(watched.progress)).toEqual({
+          const compressed = { cwd: root, relativePath: "bracket-4.blend" };
+          const inflates = yield* startConversion(compressed, "watch");
+          expect(yield* Queue.take(inflates.progress)).toEqual({
             status: "large",
             byteLength: packed.byteLength,
           });
-          yield* Fiber.join(watched.fiber);
-          expect(yield* convertAll(input)).toEqual(["converting", "ready"]);
+          yield* Fiber.join(inflates.fiber);
+          expect(yield* convertAll(compressed)).toEqual(["converting", "ready"]);
 
           // Read only as far as the details' memory budget, its size once inflated still unknown:
           // asked first as well. Five 16 MiB blocks the read keeps, past its 64 MiB.
