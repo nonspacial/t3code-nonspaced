@@ -845,9 +845,6 @@ describe("program_* tools", () => {
   );
 });
 
-/** A marker the stand-in Blender reads in its folder: see the harness's helper. */
-const marker = (host: Host, name: string, value: object) =>
-  NodeFS.writeFileSync(NodePath.join(host.standIn, name), JSON.stringify(value));
 const inWorkspace = (host: Host, file: string) => NodePath.join(host.workspace, file);
 const wip = (stem: string) => `${stem}.wip-ndertest.blend`;
 const blendersOf = (result: { readonly structuredContent?: unknown }) =>
@@ -924,7 +921,7 @@ describe("blender_status", () => {
         yield* startBlender("cube.blend");
         yield* crash(host, wip("cube"));
         // Another file's start fails before Blender shows.
-        marker(host, "fail", {});
+        host.marker("fail", {});
         const failed = yield* call("blender_start", { path: "other.blend" }, blenderCaller);
         expect(failed.isError, JSON.stringify(failed.content)).toBe(true);
         const shown = yield* blenderStatus.pipe(
@@ -954,7 +951,7 @@ describe("blender_status", () => {
   it.live("reports the thread's working Blender", () =>
     withTools({ ready: true }, (host) =>
       Effect.gen(function* () {
-        marker(host, "state.json", { dirty: true });
+        host.marker("state.json", { dirty: true });
         yield* startBlender("cube.blend");
         expect((yield* blenderStatus).structuredContent).toEqual({
           blenders: [
@@ -1095,7 +1092,7 @@ describe("blender_status", () => {
   it.live("reports no agent access until Blender Lab's listener is ready", () =>
     withTools({ ready: true }, (host) =>
       Effect.gen(function* () {
-        marker(host, "state.json", { agentListener: "starting", holdGrant: true });
+        host.marker("state.json", { agentListener: "starting", holdGrant: true });
         yield* host.service.open(
           { threadId, relativePath: "cube.blend", workingCopy: true },
           { agentWorkingCopy: true },
@@ -1165,7 +1162,7 @@ describe("blender_status", () => {
     withTools({ ready: true }, (host) =>
       Effect.gen(function* () {
         yield* startBlender("cube.blend");
-        marker(host, "next-state.json", { filepath: inWorkspace(host, "other.blend") });
+        host.marker("next-state.json", { filepath: inWorkspace(host, "other.blend") });
         yield* working(
           host,
           (state) =>
@@ -1195,7 +1192,7 @@ describe("blender_status", () => {
     (status) =>
       withTools({ ready: true }, (host) =>
         Effect.gen(function* () {
-          marker(host, "state.json", { dirty: true });
+          host.marker("state.json", { dirty: true });
           yield* startBlender("cube.blend");
           if (status === "crashed") yield* crash(host, wip("cube"));
           else yield* settle(host);
@@ -1213,7 +1210,7 @@ describe("blender_status", () => {
     () =>
       withTools({ ready: true }, (host) =>
         Effect.gen(function* () {
-          marker(host, "state.json", { dirty: true });
+          host.marker("state.json", { dirty: true });
           yield* startBlender("cube.blend");
           yield* settle(host);
           yield* openMaster(host);
@@ -1252,7 +1249,7 @@ describe("blender_status", () => {
         yield* startBlender("other.blend");
         yield* crash(host, wip("other"));
         yield* startBlender("scene.blend");
-        marker(host, "next-state.json", { filepath: outside, dirty: true });
+        host.marker("next-state.json", { filepath: outside, dirty: true });
         yield* working(
           host,
           (state) => state.status === "running" && state.openFile?.kind === "outside",
@@ -1276,7 +1273,7 @@ describe("blender_status", () => {
   it.live("reports no file for an untitled scene", () =>
     withTools({ ready: true }, (host) =>
       Effect.gen(function* () {
-        marker(host, "state.json", { filepath: "" });
+        host.marker("state.json", { filepath: "" });
         yield* call("blender_start", { path: "cube.blend" }, blenderCaller);
         yield* working(
           host,
@@ -1345,7 +1342,7 @@ describe("blender_status", () => {
   it.live("reports an untested Blender Lab version's refusal", () =>
     withTools({ ready: true }, (host) =>
       Effect.gen(function* () {
-        marker(host, "state.json", { agentListener: "untested" });
+        host.marker("state.json", { agentListener: "untested" });
         yield* call("blender_start", { path: "cube.blend" }, blenderCaller);
         yield* working(host, (state) => state.status === "running");
         yield* openMaster(host);
@@ -1373,7 +1370,7 @@ describe("blender_status", () => {
     withTools({ ready: true }, (host) =>
       Effect.gen(function* () {
         yield* startBlender("cube.blend");
-        marker(host, "state.json", { dirty: true });
+        host.marker("state.json", { dirty: true });
         yield* openMaster(host);
         expect((yield* blenderStatus).structuredContent).toMatchObject({
           blenders: [

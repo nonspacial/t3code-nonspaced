@@ -445,6 +445,15 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
       /** The whole server's services, for a layer built over them, such as the MCP tools. */
       context,
       standIn,
+      /**
+       * Drops a marker the stand-in helper polls for (`fail`, `state.json`, `next-state.json`),
+       * written beside it and renamed into place, so the helper never reads it half written.
+       */
+      marker: (name: "fail" | "state.json" | "next-state.json", value: object = {}) => {
+        const file = NodePath.join(standIn, name);
+        NodeFS.writeFileSync(`${file}.part`, JSON.stringify(value));
+        NodeFS.renameSync(`${file}.part`, file);
+      },
       /** Every process the host started, oldest first; `spawns` has each as it starts. */
       spawned,
       spawns,
