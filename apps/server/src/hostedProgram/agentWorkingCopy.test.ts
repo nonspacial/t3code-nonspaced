@@ -35,7 +35,7 @@ import { createWorkingCopy, workingCopyName } from "./workingCopies.ts";
 const support = McpToolkitSupport.makeMcpTestBaseLayer({
   prefix: "t3-wip-",
   name: "agent-working-copy",
-  settings: { hostedBlenderEnabled: true, hostedBlenderAllowAgents: true },
+  settings: { hostedPrograms: { enabled: true, programs: { blender: { allowAgents: true } } } },
 });
 
 /**

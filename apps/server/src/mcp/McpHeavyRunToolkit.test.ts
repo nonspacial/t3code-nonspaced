@@ -36,6 +36,7 @@ import { McpSchema, McpServer } from "effect/ai";
 import { HeavyRunMachine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { makeRun, runEvent, turnItemUpdatedEvent } from "../../testkit/PersistenceFixtures.ts";
+import { finishScriptedTurn } from "../../testkit/ScriptedTurns.ts";
 import { ServerConfig } from "../config.ts";
 import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
@@ -175,13 +176,14 @@ const layerQueueAlone = (root: string, machine: HeavyRunMachine, pid: number) =>
  */
 const homeThreads = (root: string) =>
   Effect.gen(function* () {
+    const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
     const provider = McpToolkitSupport.makeScriptedProviderAdapter({
       instanceId: ProviderInstanceId.make("codex"),
       driver: ProviderDriverKind.make("codex"),
       model: "gpt-5",
       cwd: root,
       capabilities: CodexProviderCapabilities,
-      turns: [],
+      turns,
     });
     // Its own services, never shared with a server layer it is built inside.
     const context = yield* Layer.buildWithMemoMap(
@@ -272,7 +274,8 @@ const homeThreads = (root: string) =>
       createdBy: "user",
       creationSource: "web",
     });
-    yield* Context.get(context, EffectWorker.OrchestrationEffectWorkerV2).drain();
+    const worker = Context.get(context, EffectWorker.OrchestrationEffectWorkerV2);
+    yield* worker.drain();
     yield* Fiber.join(running);
     const turn = (yield* threads.getThreadShell(threadId))?.activeRunId ?? undefined;
     if (turn === undefined) return yield* Effect.die("the home's turn never ran");
@@ -298,6 +301,15 @@ const homeThreads = (root: string) =>
       archive: Effect.suspend(() =>
         orchestrator.dispatch({ type: "thread.archive", commandId: commandId(), threadId }),
       ),
+      /** The provider ends the turn normally, and T3 has handled its end. */
+      finish: Effect.gen(function* () {
+        const started = turns.at(-1);
+        if (started === undefined) return yield* Effect.die("no turn to finish");
+        yield* finishScriptedTurn(started, eventSink, worker);
+        if ((yield* threads.getThreadShell(threadId))?.activeRunId !== null) {
+          return yield* Effect.die("the turn is still active");
+        }
+      }),
       /** The user presses Stop on the turn. */
       stop: Effect.suspend(() =>
         orchestrator.dispatch({ type: "thread.stop", commandId: commandId(), threadId }),
@@ -1100,6 +1112,7 @@ describe("heavy_run", () => {
         yield* Fiber.join(pending);
         // Stopped, or over, before the watcher's next look: admission still sees it.
         if (stopped) yield* home.stop;
+        else if (unreadable === 0) yield* home.finish;
         failedReads.left = unreadable;
         yield* machine.end(other, 0);
         yield* TestClock.adjust("2 seconds");
@@ -1696,23 +1709,25 @@ describe("heavy runs after a restart", () => {
       const home = yield* homeStateDir(root);
       const machine = yield* HeavyRunMachine.make();
       const threads = yield* homeThreads(root);
-      // One ran, ended and was kept to tell; one waited when T3 stopped, and left nothing.
-      // A run that started reports as it would have without the restart.
-      writeJournal(root, {
-        id: "told",
-        home,
-        turn: threads.turn,
-        report: "heavy_run told (job told) finished with exit code 0.",
-        startedAt: 2_000,
-        ran: true,
-      });
+      // One waited when T3 stopped, and left nothing. Once stopped, one also ran, ended and was
+      // kept to tell: a run that started reports as it would have without the restart.
+      if (stopped) {
+        writeJournal(root, {
+          id: "told",
+          home,
+          turn: threads.turn,
+          report: "heavy_run told (job told) finished with exit code 0.",
+          startedAt: 2_000,
+          ran: true,
+        });
+      }
       writeJournal(root, { id: "waited", home, turn: threads.turn, askedAt: 1_000 });
-      if (stopped) yield* threads.stop;
+      yield* stopped ? threads.stop : threads.finish;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
       yield* Effect.gen(function* () {
         const forgotten = new Set<string>();
-        while (forgotten.size < 2) {
+        while (forgotten.size < (stopped ? 2 : 1)) {
           forgotten.add(
             yield* until(watch, (seen) =>
               seen.kind === "file" && seen.op === "remove" && seen.path.endsWith(".json")
@@ -1726,16 +1741,32 @@ describe("heavy runs after a restart", () => {
         Effect.provide(serverLayer({ root, machine, sends, watch, home: threads })),
       );
       expect(sends.map((send) => String(send.commandId)).toSorted()).toEqual(
-        stopped ? ["heavy-run:told"] : ["heavy-run:told", "heavy-run:waited"],
+        stopped ? ["heavy-run:told"] : ["heavy-run:waited"],
       );
       expect(NodeFS.readdirSync(outputDir(root))).toEqual([]);
     }).pipe(Effect.scoped),
   );
 
   it.effect.each([
-    { name: "says nothing once its turn is stopped between tries", unreadable: 0 },
-    { name: "tries again when its turn's stop record can't be read", unreadable: 1 },
-  ])("a recovered report of a run that never started $name", ({ unreadable }) =>
+    {
+      name: "says nothing once its turn is stopped between tries",
+      unreadable: 0,
+      stoppedFirst: false,
+      told: 1,
+    },
+    {
+      name: "tries again when its turn's stop record can't be read",
+      unreadable: 1,
+      stoppedFirst: false,
+      told: 1,
+    },
+    {
+      name: "says nothing to a stopped turn whose stop record can't be read at first",
+      unreadable: 1,
+      stoppedFirst: true,
+      told: 0,
+    },
+  ])("a recovered report of a run that never started $name", ({ unreadable, stoppedFirst, told }) =>
     Effect.gen(function* () {
       const root = yield* workspace;
       const home = yield* homeStateDir(root);
@@ -1748,6 +1779,7 @@ describe("heavy runs after a restart", () => {
         report: "heavy_run dropped (job dropped) was cancelled before it started.",
         ran: false,
       });
+      if (stoppedFirst) yield* threads.stop;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
       // The first try fails without saying whether it landed, as the user presses Stop.
@@ -1784,8 +1816,9 @@ describe("heavy runs after a restart", () => {
           }),
         ),
       );
-      // Stopped: only the try before the stop. Unreadable: the one try after the failed read.
-      expect(sends).toHaveLength(1);
+      // Stopped between tries: only the try before the stop. Unreadable: the one try after the
+      // failed read, unless that read finds the stop.
+      expect(sends).toHaveLength(told);
     }).pipe(Effect.scoped),
   );
 

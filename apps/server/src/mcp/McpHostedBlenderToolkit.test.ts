@@ -1,6 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- tests write files in the host's workspace and read its stand-in's folder.
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -33,6 +32,7 @@ import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { HeavyRunMachine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
+import { tempDir } from "../../testkit/HostedBlenderHost.ts";
 import { makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
 import { ServerConfig } from "../config.ts";
 import { watchedFiles } from "../heavyRun/watchedFiles.testkit.ts";
@@ -1022,10 +1022,7 @@ describe("blender_status", () => {
     Effect.gen(function* () {
       const launches = yield* Queue.unbounded<string>();
       const machine = yield* HeavyRunMachine.make((run) => Queue.offer(launches, run.id));
-      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-status-queue-"));
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
-      );
+      const dir = yield* tempDir("t3-status-queue-");
       const queue = machineQueue(dir, machine);
       yield* withTools({ ready: true, heavyRuns: queue }, () =>
         Effect.gen(function* () {
@@ -1144,10 +1141,7 @@ describe("blender_status", () => {
   ])("reports only its Blenders for $why", ({ scopes, unreadable }) =>
     Effect.gen(function* () {
       const machine = yield* HeavyRunMachine.make(undefined, { scopes });
-      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-status-queue-"));
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
-      );
+      const dir = yield* tempDir("t3-status-queue-");
       const queue = machineQueue(dir, machine);
       yield* withTools({ ready: true, heavyRuns: queue }, (host) =>
         Effect.gen(function* () {
@@ -1325,10 +1319,7 @@ describe("blender_status", () => {
         // Three Blenders crashed before this one started, newest first: one with its working copy
         // open, one after the person opened a file from outside the workspace, and one on an
         // untitled scene before its first autosave.
-        const elsewhere = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-elsewhere-"));
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => NodeFS.rmSync(elsewhere, { recursive: true, force: true })),
-        );
+        const elsewhere = yield* tempDir("t3-elsewhere-");
         const outside = NodePath.join(elsewhere, "outside.blend");
         NodeFS.writeFileSync(outside, "");
         yield* startBlender("other.blend");
@@ -1485,15 +1476,17 @@ describe("blender_status", () => {
 
 describe("program_* tools on running programs", () => {
   it.live("never name Blender's private listener port in status", () =>
-    withTools({ ready: true }, () =>
+    withTools({ ready: true }, (host) =>
       Effect.gen(function* () {
         yield* startBlender("cube.blend");
         const result = yield* call("program_status", {}, programsCaller);
         const [blender] = (result.structuredContent as { programs: ReadonlyArray<object> })
           .programs;
         expect(blender).toMatchObject({ profile: "blender", agentAccess: true });
-        expect(blender).not.toHaveProperty("port");
-        expect(JSON.stringify(result.structuredContent)).not.toMatch(/"port"/);
+        const args = host.spawned.find((spawn) => spawn.args.includes("--t3-mcp-port"))?.args;
+        const port = args?.[args.indexOf("--t3-mcp-port") + 1];
+        expect(port).toMatch(/^\d+$/);
+        expect(JSON.stringify(result.structuredContent)).not.toMatch(new RegExp(`\\b${port}\\b`));
       }),
     ),
   );
@@ -1583,10 +1576,7 @@ describe("program_copy_back", () => {
         const merges = yield* Queue.unbounded<MachineRun>();
         const machine = yield* HeavyRunMachine.make((run) => Queue.offer(merges, run));
         machine.onLaunch = mergesInBlender(machine);
-        const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-copy-back-queue-"));
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
-        );
+        const dir = yield* tempDir("t3-copy-back-queue-");
         yield* withTools({ ready: true, heavyRuns: machineQueue(dir, machine) }, (host) =>
           Effect.gen(function* () {
             const master = inWorkspace(host, "cube.blend");
@@ -1674,10 +1664,7 @@ describe("program_copy_back", () => {
         const merges = yield* Queue.unbounded<MachineRun>();
         // Blender takes its time merging: the server stops first.
         const machine = yield* HeavyRunMachine.make((run) => Queue.offer(merges, run));
-        const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-copy-back-queue-"));
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
-        );
+        const dir = yield* tempDir("t3-copy-back-queue-");
         const sends = yield* Queue.unbounded<Told>();
         const host = yield* makeHostedProgramHost(threadId, {
           allowAgents: everyProfile,
@@ -1699,7 +1686,7 @@ describe("program_copy_back", () => {
         );
         /**
          * The next start, open until its claim on the journal has gone, and what it told the
-         * thread: the thread has the message, and no journal or claim is left to tell again.
+         * thread: the thread has the message once, and no journal or claim is left to tell again.
          */
         const restart = (options: ToolsOptions = {}) =>
           Effect.gen(function* () {
@@ -1710,6 +1697,7 @@ describe("program_copy_back", () => {
             );
             const told = yield* Queue.poll(sends);
             expect(Option.isSome(told), "the thread was told").toBe(true);
+            expect(yield* Queue.size(sends), "told once").toBe(0);
             const message = Option.getOrThrow(told);
             const kept = yield* host.orchestrator.getMessagesById(threadId, [message.messageId]);
             expect(kept.get(message.messageId)?.text).toBe(message.text);
@@ -1731,6 +1719,11 @@ describe("program_copy_back", () => {
         yield* working(host, (state) => state.status === "running" && state.dirty === false);
         // Its master changed, so the copy-back merges in Blender; the server dies meanwhile, so
         // nothing of it finishes: its scope never closes.
+        NodeFS.writeFileSync(master, "the person's edit\n");
+        const asked = yield* copyBack({ objects: ["Cape"] }).pipe(
+          Effect.provide(tools({})),
+          Effect.scoped,
+        );
         const died = yield* Scope.make();
         // Once the test is over, what the dead server left running goes too.
         yield* Effect.addFinalizer(() => Scope.close(died, Exit.void));
@@ -1739,8 +1732,6 @@ describe("program_copy_back", () => {
           died,
         );
         yield* Effect.gen(function* () {
-          NodeFS.writeFileSync(master, "the person's edit\n");
-          const asked = yield* copyBack({ objects: ["Cape"] });
           const running = yield* copyBack({
             objects: ["Cape"],
             masterRevision: copiedBy(asked).masterRevision,
@@ -1784,9 +1775,6 @@ describe("program_copy_back", () => {
         expect(
           NodeFS.readdirSync(host.workspace).filter((name) => name.startsWith(".t3-copy-back")),
         ).toEqual([]);
-        // Told once: a later start finds nothing left to tell.
-        yield* Effect.void.pipe(Effect.provide(tools({})), Effect.scoped);
-        expect(yield* Queue.size(sends)).toBe(0);
       }).pipe(Effect.scoped),
   );
 });
