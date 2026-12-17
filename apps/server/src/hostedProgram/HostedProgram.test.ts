@@ -16858,61 +16858,83 @@ liveShared("Several programs in one thread", (it) => {
   );
 
   // The performance case for several programs (16_performance-regressions.md): a pane switching
-  // between two programs streams only the one it shows, and each switch costs one keyframe.
-  it.effect("streams only the program a pane shows, one keyframe per switch", () =>
-    Effect.gen(function* () {
-      const {
-        service,
-        awaitState,
-        openBlender,
-        openFakecad,
-        streamCommands,
-        capture,
-        untilCapture,
-      } = yield* twoPrograms("several-switch");
-      yield* openBlender;
-      yield* openFakecad();
-      yield* awaitState(bothRunning);
-      // Nobody watches yet: the helpers start paused, and neither was resumed.
-      expect([capture("blender"), capture("fakecad")]).toEqual([undefined, undefined]);
-      const last = capture;
-      const keyframes = { blender: 0, fakecad: 0 };
-      const frames = { blender: 0, fakecad: 0 };
-      // The rail switches programs four times; the pane holds one viewer, of the shown one.
-      for (const program of ["blender", "fakecad", "blender", "fakecad"] as const) {
-        const before = {
-          blender: streamCommands("blender").length,
-          fakecad: streamCommands("fakecad").length,
-        };
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const viewer = yield* attachTo(service, program);
-            const first = yield* nextFrame(viewer);
-            expect(isKey(first), `${program} starts on a keyframe`).toBe(true);
-            frames[program] += 1;
-            yield* viewer.ack;
-            // Only the shown program captures.
-            const hidden = program === "blender" ? "fakecad" : "blender";
-            expect(last(program)).toBe("resume");
-            expect(last(hidden)).not.toBe("resume");
-            expect(yield* hasFrame(viewer)).toBe(false);
-          }),
+  // between two programs streams only the one it shows, and each switch costs one keyframe. The
+  // mini-player shows the other beside it: each program a viewer shows captures on its own.
+  it.effect(
+    "streams only the programs viewers show, one keyframe per switch, each paused on its own",
+    () =>
+      Effect.gen(function* () {
+        const {
+          dir,
+          service,
+          awaitState,
+          openBlender,
+          openFakecad,
+          streamCommands,
+          capture,
+          untilCapture,
+          blenderCommands,
+        } = yield* twoPrograms("several-switch");
+        yield* openBlender;
+        yield* openFakecad();
+        yield* awaitState(bothRunning);
+        // Nobody watches yet: the helpers start paused, and neither was resumed.
+        expect([capture("blender"), capture("fakecad")]).toEqual([undefined, undefined]);
+        const last = capture;
+        const keyframes = { blender: 0, fakecad: 0 };
+        const frames = { blender: 0, fakecad: 0 };
+        // The rail switches programs four times; the pane holds one viewer, of the shown one.
+        for (const program of ["blender", "fakecad", "blender", "fakecad"] as const) {
+          const before = {
+            blender: streamCommands("blender").length,
+            fakecad: streamCommands("fakecad").length,
+          };
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const viewer = yield* attachTo(service, program);
+              const first = yield* nextFrame(viewer);
+              expect(isKey(first), `${program} starts on a keyframe`).toBe(true);
+              frames[program] += 1;
+              yield* viewer.ack;
+              // Only the shown program captures.
+              const hidden = program === "blender" ? "fakecad" : "blender";
+              expect(last(program)).toBe("resume");
+              expect(last(hidden)).not.toBe("resume");
+              expect(yield* hasFrame(viewer)).toBe(false);
+            }),
+          );
+          // Left: it pauses again.
+          yield* untilCapture(program, "pause");
+          const added = (name: "blender" | "fakecad") => streamCommands(name).slice(before[name]);
+          keyframes.blender += added("blender").filter((c) => c.type === "keyframe").length;
+          keyframes.fakecad += added("fakecad").filter((c) => c.type === "keyframe").length;
+          expect(
+            added(program === "blender" ? "fakecad" : "blender"),
+            "the hidden program is never asked for anything",
+          ).toEqual([]);
+        }
+        expect({ keyframes, frames }).toEqual({
+          keyframes: { blender: 2, fakecad: 2 },
+          frames: { blender: 2, fakecad: 2 },
+        });
+        // The pane shows Blender and the mini-player FakeCAD: both capture at once.
+        const pane = yield* attachTo(service, "blender", true, true);
+        const mini = yield* attachTo(service, "fakecad");
+        expect(isKey(yield* nextFrame(pane))).toBe(true);
+        expect(isKey(yield* nextFrame(mini))).toBe(true);
+        expect([last("blender"), last("fakecad")]).toEqual(["resume", "resume"]);
+        // The mini-player's tab goes to the background: only its program pauses. A key sent after
+        // marks where Blender's helper has every command sent before it.
+        yield* pane.input({ type: "takeControl", takeOver: false });
+        yield* controller(pane).pipe(Effect.repeat({ until: (c) => c === "you" }));
+        yield* mini.setVisible(false);
+        yield* untilCapture("fakecad", "pause");
+        yield* pane.input({ type: "key", code: 30, pressed: true });
+        yield* fileAppears(dir, "", () =>
+          blenderCommands().some((command) => command.type === "key"),
         );
-        // Left: it pauses again.
-        yield* untilCapture(program, "pause");
-        const added = (name: "blender" | "fakecad") => streamCommands(name).slice(before[name]);
-        keyframes.blender += added("blender").filter((c) => c.type === "keyframe").length;
-        keyframes.fakecad += added("fakecad").filter((c) => c.type === "keyframe").length;
-        expect(
-          added(program === "blender" ? "fakecad" : "blender"),
-          "the hidden program is never asked for anything",
-        ).toEqual([]);
-      }
-      expect({ keyframes, frames }).toEqual({
-        keyframes: { blender: 2, fakecad: 2 },
-        frames: { blender: 2, fakecad: 2 },
-      });
-    }).pipe(Effect.scoped),
+        expect(last("blender")).toBe("resume");
+      }).pipe(Effect.scoped),
   );
 
   it.effect("a viewer leaving pauses its program before it lets go of what it held", () =>

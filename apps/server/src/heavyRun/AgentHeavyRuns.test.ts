@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Checks for a systemd user manager before the suite runs, and makes real folders.
+// oxlint-disable effecttsgo/node-builtin-import -- Checks for a systemd user manager before the suite runs, makes real folders, and watches what real processes write in them.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -184,22 +184,19 @@ const server = (
   );
 
 /**
- * A real process's file, such as the log its wrapper opens or the exit code it leaves, within
- * `seconds`. Only for what a process outside the test writes: what T3 does is waited on.
+ * Once `check` holds of what a real process wrote under `root`, such as the log its wrapper
+ * opens or the exit code it leaves: looked at again as each change there lands. Only for what a
+ * process outside the test writes: what T3 does is waited on.
  */
-const eventually = (check: () => boolean, seconds = 30) =>
-  Effect.promise(() => expect.poll(check, { timeout: seconds * 1000 }).toBe(true)).pipe(
-    Effect.as(true),
-  );
-
-/** What T3 does in reply to a real process, such as reporting it once it ends, within `seconds`. */
-const within = <A, E, R>(seconds: number, effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.timeoutOrElse({
-      duration: `${seconds} seconds`,
-      orElse: () => Effect.die(`not done within ${seconds} s`),
-    }),
-  );
+const written = (root: string, check: () => boolean) =>
+  Effect.callback<void>((resume) => {
+    // Watching before the first look, so no change between the two goes unseen.
+    const watcher = NodeFS.watch(root, { recursive: true }, () => {
+      if (check()) resume(Effect.void);
+    });
+    if (check()) resume(Effect.void);
+    return Effect.sync(() => watcher.close());
+  });
 
 /** A server of another process on a machine it finds without scopes, such as a sandboxed one. */
 const scopelessHost = Layer.effect(
@@ -236,18 +233,18 @@ it.live.skipIf(!userScopes)(
         NodeFS.existsSync(output)
           ? NodeFS.readdirSync(output).find((name) => name.endsWith(".log"))
           : undefined;
-      yield* eventually(
+      yield* written(
+        root,
         () =>
           log() !== undefined &&
           NodeFS.readFileSync(NodePath.join(output, log()!), "utf8").includes("started"),
-        20,
       );
       const id = log()!.replace(/\.log$/, "");
       // Another server of the home starts without scopes while the run goes on.
       yield* Layer.build(server(root, threads, undefined, undefined, scopelessHost));
       expect(NodeFS.readdirSync(output).toSorted()).toEqual([`${id}.json`, `${id}.log`]);
       NodeFS.writeFileSync(go, "");
-      const ended = yield* within(30, Fiber.join(call));
+      const ended = yield* Fiber.join(call);
       expect(ended).toMatchObject({ id, status: "finished", exitCode: 0 });
       expect(ended.output).toContain("done");
       expect(yield* sentTo(threads)).toEqual([]);
@@ -280,7 +277,7 @@ it.live.skipIf(!userScopes)(
               ? NodeFS.readdirSync(output).filter((name) => name.endsWith(".log"))
               : [];
           // The wrapper, a real process, opens the run's log once the command is launched.
-          yield* eventually(() => logs().length > 0, 20);
+          yield* written(root, () => logs().length > 0);
           const id = logs()[0]!.replace(/\.log$/, "");
           const asked = yield* runs.cancel({ threadId, id });
           expect(asked.next).toContain("Cancel requested");
@@ -355,7 +352,7 @@ it.live.skipIf(!userScopes)("keeps a tool run's journal, output and exit code to
     const files = () => (NodeFS.existsSync(output) ? NodeFS.readdirSync(output) : []);
     const call = yield* runs.run({ threadId, command: "sleep 60" }).pipe(Effect.forkChild);
     // The wrapper, a real process, opens the run's log once the command is launched.
-    yield* eventually(() => files().some((name) => name.endsWith(".log")), 20);
+    yield* written(root, () => files().some((name) => name.endsWith(".log")));
     const id = files()
       .find((name) => name.endsWith(".log"))!
       .replace(/\.log$/, "");
@@ -406,13 +403,13 @@ it.live.skipIf(!userScopes)(
             .pipe(Effect.forkChild);
           // Launched, though the tool may not have seen it start: the run is the thread's now.
           // The wrapper, a real process, opens the log; systemd can be slow to start it here.
-          yield* eventually(() => named(".log").length > 0, 60);
+          yield* written(root, () => named(".log").length > 0);
           yield* Fiber.interrupt(call);
         }),
       );
       NodeFS.writeFileSync(go, "");
       // The real process sees the file within its 0.2 s loop and leaves its exit code.
-      yield* eventually(() => named(".exit").length > 0, 30);
+      yield* written(root, () => named(".exit").length > 0);
       const id = named(".exit")[0]!.replace(/\.exit$/, "");
       // Another home reads the queue: the run is over, so its row goes.
       const other = yield* Layer.build(
@@ -429,7 +426,7 @@ it.live.skipIf(!userScopes)(
       yield* Effect.scoped(
         Effect.gen(function* () {
           yield* Layer.build(server(root, threads, undefined, forgotten));
-          expect(yield* within(30, Queue.take(forgotten))).toBe(id);
+          expect(yield* Queue.take(forgotten)).toBe(id);
         }),
       );
       expect((yield* sentTo(threads))[0]).toMatch(/finished with exit code 5\b/);

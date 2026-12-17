@@ -32,7 +32,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
-import { Machine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
+import { HeavyRunMachine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
 import { makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
 import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
@@ -917,9 +917,10 @@ const settle = (host: Host) =>
       Effect.andThen(working(host, (state) => state.status !== "running")),
       // Settled once its working copy is held out of the project, a moment after Blender ends.
       Effect.andThen(
-        host.service
-          .keptPrograms(threadId)
-          .pipe(Effect.repeat({ until: (kept) => kept.some((copy) => copy.status === "held") })),
+        host.service.heldCopies.pipe(
+          Stream.filter((held) => held.some((copy) => copy.threadId === threadId)),
+          Stream.runHead,
+        ),
       ),
     );
 /** The person opens the thread's master in the pane, and the agent's session reaches it. */
@@ -937,7 +938,7 @@ const openMaster = (host: Host, file = "scene.blend") =>
     );
 
 /** The machine's real queue, on a fake machine: only the tools' registration reads it. */
-const machineQueue = (dir: string, machine: Machine) =>
+const machineQueue = (dir: string, machine: HeavyRunMachine) =>
   HeavyRunQueue.layer({ stateDir: dir, floorBytes: 20 * GiB, unmeasuredBytes: 4 * GiB }).pipe(
     Layer.provide(Layer.succeed(HeavyRunHost.HeavyRunHost, machine.host(4321))),
     Layer.provide(SecureRandom.layerWebCrypto),
@@ -954,17 +955,9 @@ describe("blender_status", () => {
         host.marker("fail", {});
         const failed = yield* call("blender_start", { path: "other.blend" }, blenderCaller);
         expect(failed.isError, JSON.stringify(failed.content)).toBe(true);
-        const shown = yield* blenderStatus.pipe(
-          Effect.repeat({
-            until: (result) =>
-              blendersOf(result).some(
-                (blender) => "status" in blender && blender.status === "failed",
-              ),
-          }),
-          Effect.timeout("20 seconds"),
-          Effect.option,
-          Effect.andThen(blenderStatus),
-        );
+        // The failed start is kept as its Blender leaves starting.
+        yield* working(host, (state) => state.status !== "starting");
+        const shown = yield* blenderStatus;
         expect(blendersOf(shown)).toEqual([
           { role: "working", status: "failed" },
           {
@@ -1001,7 +994,7 @@ describe("blender_status", () => {
   it.live("reports the machine's heavy runs, this thread's and others', running and waiting", () =>
     Effect.gen(function* () {
       const launches = yield* Queue.unbounded<string>();
-      const machine = yield* Machine.make((run) => Queue.offer(launches, run.id));
+      const machine = yield* HeavyRunMachine.make((run) => Queue.offer(launches, run.id));
       const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-status-queue-"));
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
@@ -1039,15 +1032,17 @@ describe("blender_status", () => {
               if (holding !== undefined) {
                 machine.holding = { unreclaimable: holding, current: holding };
               }
-              const asked = yield* runs
-                .request(input)
-                .pipe(
-                  Stream.runDrain,
-                  Effect.ignore,
-                  Effect.provideService(Clock.Clock, behind),
-                  Effect.forkScoped,
-                );
+              const waits = yield* Deferred.make<void>();
+              const asked = yield* runs.request(input).pipe(
+                Stream.runForEach((progress) =>
+                  progress.type === "waiting" ? Deferred.succeed(waits, undefined) : Effect.void,
+                ),
+                Effect.ignore,
+                Effect.provideService(Clock.Clock, behind),
+                Effect.forkScoped,
+              );
               if (holding !== undefined) yield* Queue.take(launches);
+              else yield* Deferred.await(waits);
               return asked;
             });
           // An earlier rig_chain.py of this thread's ran 40 minutes, so the queue expects as much.
@@ -1100,13 +1095,6 @@ describe("blender_status", () => {
             undefined,
             3,
           );
-          yield* blenderStatus.pipe(
-            Effect.repeat({
-              until: (result) =>
-                ((result.structuredContent as { heavyRuns?: ReadonlyArray<string> }).heavyRuns
-                  ?.length ?? 0) === 3,
-            }),
-          );
           ago = 0;
           const shown = yield* blenderStatus;
           expect(shown.structuredContent).toEqual({
@@ -1128,7 +1116,7 @@ describe("blender_status", () => {
     { why: "a heavy-run queue it can't read", scopes: true, locked: true },
   ])("reports only its Blenders for $why", ({ scopes, locked }) =>
     Effect.gen(function* () {
-      const machine = yield* Machine.make(undefined, { scopes });
+      const machine = yield* HeavyRunMachine.make(undefined, { scopes });
       const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-status-queue-"));
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
@@ -1224,9 +1212,7 @@ describe("blender_status", () => {
         // The agent's work is in its copy when the thread settles: the copy leaves the project.
         NodeFS.writeFileSync(inWorkspace(host, wip("cube")), "the agent's work");
         yield* settle(host);
-        const held = yield* blenderStatus.pipe(
-          Effect.repeat({ until: (result) => blendersOf(result).length > 0 }),
-        );
+        const held = yield* blenderStatus;
         expect(held.structuredContent).toEqual({
           blenders: [{ role: "working", status: "held", file: inWorkspace(host, wip("cube")) }],
         });
@@ -1507,10 +1493,16 @@ describe("program_* tools on running programs", () => {
           programsCaller,
         );
         expect(opened.isError, JSON.stringify(opened.content)).not.toBe(true);
-        yield* host.service.programs(threadId).pipe(
-          Effect.repeat({
-            until: (programs) => programs.some((program) => program.status === "running"),
-          }),
+        yield* host.service.runningPrograms.pipe(
+          Stream.filter((running) =>
+            running.some(
+              (program) =>
+                program.threadId === threadId &&
+                program.program?.id === "fakecad" &&
+                program.status === "running",
+            ),
+          ),
+          Stream.runHead,
         );
         const sent = yield* call("program_input", { profile: "fakecad", actions }, programsCaller);
         expect(sent.isError, JSON.stringify(sent.content)).toBe(false);
@@ -1537,7 +1529,7 @@ describe("program_* tools on running programs", () => {
  * Blender on the machine, as its copy-back script runs in it: the merged master is the working
  * copy, and it reports the objects it replaced as the script prints them.
  */
-const mergesInBlender = (machine: Machine) => (run: MachineRun) =>
+const mergesInBlender = (machine: HeavyRunMachine) => (run: MachineRun) =>
   Effect.gen(function* () {
     const { copy, objects, out } = JSON.parse(run.input.args.at(-1)!) as {
       readonly copy: string;
@@ -1571,7 +1563,7 @@ describe("program_copy_back", () => {
     () =>
       Effect.gen(function* () {
         const merges = yield* Queue.unbounded<MachineRun>();
-        const machine = yield* Machine.make((run) => Queue.offer(merges, run));
+        const machine = yield* HeavyRunMachine.make((run) => Queue.offer(merges, run));
         machine.onLaunch = mergesInBlender(machine);
         const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-copy-back-queue-"));
         yield* Effect.addFinalizer(() =>
@@ -1663,7 +1655,7 @@ describe("program_copy_back", () => {
       Effect.gen(function* () {
         const merges = yield* Queue.unbounded<MachineRun>();
         // Blender takes its time merging: the server stops first.
-        const machine = yield* Machine.make((run) => Queue.offer(merges, run));
+        const machine = yield* HeavyRunMachine.make((run) => Queue.offer(merges, run));
         const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-copy-back-queue-"));
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),

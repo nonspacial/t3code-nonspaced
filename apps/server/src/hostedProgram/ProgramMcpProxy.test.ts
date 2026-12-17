@@ -21,13 +21,12 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
-import { makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
+import { installBlenderLab, makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
 import { FAKE_PROGRAM_MCP_SOURCE, FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
 import { discoveryEnvironment, openBlenderMcp } from "./blenderMcpStdio.ts";
 import type * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
@@ -122,34 +121,6 @@ def handle(message, pending):
               "params": {"progressToken": meta["progressToken"], "progress": 0}})
 `;
 
-const python = NodeChildProcess.execFileSync("sh", ["-c", "command -v python3"], {
-  encoding: "utf8",
-}).trim();
-
-/** Blender Lab's console script and its environment's metadata, which setup reads its build from. */
-const installBlenderLab = (dir: string) => {
-  const bin = NodePath.join(dir, "blender-lab", "bin");
-  const distInfo = NodePath.join(
-    dir,
-    "blender-lab",
-    "lib",
-    "python3.12",
-    "site-packages",
-    "blender_mcp-1.0.3.dist-info",
-  );
-  NodeFS.mkdirSync(bin, { recursive: true });
-  NodeFS.mkdirSync(distInfo, { recursive: true });
-  NodeFS.writeFileSync(NodePath.join(distInfo, "METADATA"), "Name: blender-mcp\nVersion: 1.0.3\n");
-  NodeFS.writeFileSync(NodePath.join(bin, "blmcp.py"), FAKE_BLMCP);
-  const command = NodePath.join(bin, "blender-mcp");
-  NodeFS.writeFileSync(
-    command,
-    `#!${python}\nimport sys\nfrom blmcp import main\nif __name__ == "__main__":\n    sys.exit(main())\n`,
-    { mode: 0o755 },
-  );
-  return { command, folder: bin };
-};
-
 const environmentId = EnvironmentId.make("environment-blender-proxy");
 const threadA = ThreadId.make("thread-blender-proxy-a");
 const threadB = ThreadId.make("thread-blender-proxy-b");
@@ -181,7 +152,10 @@ const setup = Effect.fnUntraced(function* (options?: {
   const fileSystem = yield* FileSystem.FileSystem;
   const installed =
     options?.command === undefined
-      ? installBlenderLab(yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-blender-lab-" }))
+      ? installBlenderLab(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-blender-lab-" }),
+          FAKE_BLMCP,
+        )
       : null;
   const command = options?.command ?? installed!.command;
   const host = yield* makeHostedProgramHost(threadA, {
@@ -506,10 +480,16 @@ describe("ProgramMcpProxy", () => {
         assert.deepStrictEqual(t.spawned(), []);
         // The working Blender's access ended when the user switched agents off and on again.
         yield* t.openWorking(a);
+        const ends = yield* t.host.agents.routeEnds;
         yield* t.switchAgents(false);
-        yield* t.host.service
-          .agentListener(threadA)
-          .pipe(Effect.repeat({ until: (report) => report?.state === "off" }));
+        yield* ends.pipe(
+          Stream.filter(
+            (end) =>
+              end !== null && "role" in end && end.threadId === threadA && end.role === "working",
+          ),
+          Stream.runHead,
+        );
+        assert.strictEqual((yield* t.host.service.agentListener(threadA))?.state, "off");
         yield* t.switchAgents(true);
         const [working] = yield* t.callTool(a, "working", "echo");
         assert.include(working?.error.message, "cube.blend");
@@ -1006,7 +986,10 @@ const programSetup = Effect.fnUntraced(function* (options?: {
   const fileSystem = yield* FileSystem.FileSystem;
   const lab =
     options?.blenderLab === true
-      ? installBlenderLab(yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-blender-lab-" }))
+      ? installBlenderLab(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-blender-lab-" }),
+          FAKE_BLMCP,
+        )
       : undefined;
   const mcpDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-program-proxy-" });
   const log = NodePath.join(mcpDir, "log");

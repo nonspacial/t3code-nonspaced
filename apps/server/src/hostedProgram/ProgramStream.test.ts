@@ -117,15 +117,27 @@ const streamServer = Effect.fn(function* (service: HostedProgram.HostedProgram["
 });
 
 /**
- * The real service with each viewer's `input` watched: every message it is handed, as it is
- * handed, and the most handled at once. Each takes a moment, as input does while the helper's
- * stdin is full.
+ * The real service with each viewer's `input`, `ack` and `setVisible` watched: every message
+ * handed to them, as it is handed, and the most handled at once. Each takes a moment, as input
+ * does while the helper's stdin is full.
  */
 const watchingInput = Effect.fn(function* (service: HostedProgram.HostedProgram["Service"]) {
   const inputs = yield* Queue.unbounded<unknown>();
   const handled: Array<unknown> = [];
   let running = 0;
   let mostAtOnce = 0;
+  const watch = <A, E>(message: unknown, handle: Effect.Effect<A, E>) =>
+    Effect.suspend(() => {
+      running += 1;
+      mostAtOnce = Math.max(mostAtOnce, running);
+      handled.push(message);
+      Queue.offerUnsafe(inputs, message);
+      return Effect.yieldNow.pipe(
+        Effect.andThen(Effect.yieldNow),
+        Effect.andThen(handle),
+        Effect.ensuring(Effect.sync(() => (running -= 1))),
+      );
+    });
   const watched: HostedProgram.HostedProgram["Service"] = {
     ...service,
     attachViewer: (id, options) =>
@@ -137,18 +149,10 @@ const watchingInput = Effect.fn(function* (service: HostedProgram.HostedProgram[
                 ...attached,
                 viewer: {
                   ...attached.viewer,
-                  input: (message) =>
-                    Effect.suspend(() => {
-                      running += 1;
-                      mostAtOnce = Math.max(mostAtOnce, running);
-                      handled.push(message);
-                      Queue.offerUnsafe(inputs, message);
-                      return Effect.yieldNow.pipe(
-                        Effect.andThen(Effect.yieldNow),
-                        Effect.andThen(attached.viewer.input(message)),
-                        Effect.ensuring(Effect.sync(() => (running -= 1))),
-                      );
-                    }),
+                  input: (message) => watch(message, attached.viewer.input(message)),
+                  ack: watch({ type: "ack" }, attached.viewer.ack),
+                  setVisible: (visible) =>
+                    watch({ type: "visibility", visible }, attached.viewer.setVisible(visible)),
                 },
               },
         ),
@@ -156,9 +160,9 @@ const watchingInput = Effect.fn(function* (service: HostedProgram.HostedProgram[
   };
   return {
     service: watched,
-    /** Every message handed to a viewer's input, in order. */
+    /** Every message handed to a viewer's input, ack or visibility, in order. */
     handled: () => handled,
-    /** The next message handed to a viewer's input. */
+    /** The next message handed to a viewer's input, ack or visibility. */
     nextInput: Queue.take(inputs),
     mostAtOnce: () => mostAtOnce,
   };
@@ -299,8 +303,10 @@ it.live("lets only a session that can operate terminals take control and send in
       canOperate: true,
       controller: "unclaimed",
     });
-    // A watch-only session's take over moves nothing.
+    // A watch-only session's take over moves nothing: its pong says the server has handled it.
     yield* watcher.send({ type: "takeControl", takeOver: true });
+    yield* watcher.send({ type: "ping" });
+    yield* watcher.next("pong");
     yield* operator.send({ type: "takeControl", takeOver: false });
     expect((yield* operator.next("control")).controller).toBe("you");
     // Out of range and unknown input never reaches the program.
@@ -330,8 +336,18 @@ it.live("passes visibility on, and handles a viewer's messages one at a time", (
     }
     yield* viewer.send({ type: "visibility", visible: true });
     yield* syncPoint(viewer);
-    // A flood of input waits on the socket: never two messages in the service at once.
+    // A flood of input waits on the socket: never two messages in the service at once, and each
+    // reaches it in the order sent, every ack included, which frees the viewer's frame window.
     expect(watched.mostAtOnce()).toBe(1);
+    expect(watched.handled().slice(1, 303)).toEqual([
+      { type: "visibility", visible: false },
+      ...Array.from({ length: 100 }, (_, index) => [
+        { type: "key", code: index + 1, pressed: true },
+        { type: "key", code: index + 1, pressed: false },
+        { type: "ack" },
+      ]).flat(),
+      { type: "visibility", visible: true },
+    ]);
     const commands = helperCommands().filter((command) =>
       ["key", "pause", "resume"].includes(command.type as string),
     );
@@ -396,8 +412,9 @@ it.effect("keeps a viewer that never pinged, or that says it is off screen, howe
     yield* takeControl(older);
     // A throttled background tab, which said it was hidden before going quiet.
     const hidden = yield* connect([AuthOrchestrationReadScope]);
-    yield* hidden.send({ type: "ping" });
+    // Its pong says the server has both, handled in order, before the clock moves.
     yield* hidden.send({ type: "visibility", visible: false });
+    yield* hidden.send({ type: "ping" });
     yield* hidden.next("pong");
     yield* TestClock.adjust("1 minute");
     // The server still has both: the older one still holds control, and the tab still answers.
