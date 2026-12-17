@@ -9838,6 +9838,7 @@ const UNMARKED: HostedProgramProfile = {
   ...FAKECAD,
   window: { titleMatch: " - FakeCAD", fullscreen: "afterAppear", hideFirstWindow: false },
 };
+const NO_SHORTCUT: HostedProgramProfile = { ...FAKECAD, quit: {} };
 /** FakeCAD whose title shows unsaved while it loads, as FreeCAD's does: it settles first. */
 const SETTLING: HostedProgramProfile = {
   ...FAKECAD,
@@ -11212,6 +11213,22 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("a profile with no save shortcut refuses a save, saying why", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, commands } = yield* fakecad(
+        "hookless-no-shortcut",
+        { dirty: true },
+        NO_SHORTCUT,
+      );
+      yield* openRunning;
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("saveUnsupported");
+      expect(
+        commands().filter((command) => command.type === "key" || command.type === "close"),
+      ).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("T3 stopping asks it to close, waits briefly, then stops it", () =>
     Effect.gen(function* () {
       const { layer, ended, closes } = yield* fakecad("hookless-shutdown", {
@@ -11406,6 +11423,62 @@ describe("A program without a hook", () => {
           (yield* restarted.keptCopies(threadId)).filter((copy) => copy.recovery),
         ).toHaveLength(1);
       }).pipe(Effect.scoped),
+  );
+
+  it.live("a close's outcome on disk ends as the close does, however its writes interleave", () =>
+    Effect.gen(function* () {
+      // Once armed, the next write of a launch's outcome takes a second; each write and removal
+      // of one is reported as it lands.
+      const landed = yield* Queue.unbounded<"slowWrite" | "remove">();
+      const slowStarted = yield* Deferred.make<void>();
+      const armed = { slow: false };
+      const isOutcome = (file: string) => /\/outcome(\.partial)?$/.test(file);
+      const slowed = (base: FileSystem.FileSystem): FileSystem.FileSystem => ({
+        ...base,
+        writeFileString: (file, data, options) => {
+          if (!isOutcome(file) || !armed.slow) return base.writeFileString(file, data, options);
+          armed.slow = false;
+          return Deferred.succeed(slowStarted, undefined).pipe(
+            // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- A slow disk, standing in: an event gate would wait on the very lock this checks.
+            Effect.andThen(Effect.sleep(Duration.seconds(1))),
+            Effect.andThen(base.writeFileString(file, data, options)),
+            Effect.tap(() => Queue.offer(landed, "slowWrite")),
+          );
+        },
+        remove: (file, options) =>
+          base
+            .remove(file, options)
+            .pipe(
+              Effect.tap(() =>
+                isOutcome(file) ? Queue.offer(landed, "remove").pipe(Effect.asVoid) : Effect.void,
+              ),
+            ),
+      });
+      const { dir, service, openRunning, awaitState, answer, outcomes } = yield* fakecad(
+        "hookless-outcome-race",
+        { close: "prompts", dirty: true },
+        FAKECAD,
+        { fileSystem: slowed },
+      );
+      yield* openRunning;
+      const viewer = yield* attach(service, true);
+      yield* viewer.input({ type: "takeControl", takeOver: false });
+      yield* controller(viewer);
+      yield* service.closeOnSettle({ threadId });
+      yield* awaitState(waiting);
+      yield* Queue.clear(landed);
+      // Its prompt answered, the close's "closing" is written slowly; the person acts in the pane
+      // meanwhile, which cancels it.
+      armed.slow = true;
+      answer("cancel");
+      yield* Deferred.await(slowStarted);
+      yield* viewer.input({ type: "key", code: 16, pressed: true });
+      yield* Queue.take(landed).pipe(Effect.repeat({ until: (op) => op === "slowWrite" }));
+      // The cancel's removal lands after the slow write, never under it.
+      expect(yield* Queue.take(landed)).toBe("remove");
+      expect(outcomes()).toEqual([]);
+      expect(dir).toBeTruthy();
+    }).pipe(Effect.scoped),
   );
 
   it.live("opens without Blender set up", () =>
