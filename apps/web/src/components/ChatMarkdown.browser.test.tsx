@@ -846,8 +846,8 @@ describe("ChatMarkdown workspace file opens", () => {
     }
 
     expect(opened).toEqual([
-      ["/child/src/newFile.ts", 12],
-      ["/child/src/newFile.ts", undefined],
+      ["/child/src/newFile.ts", 12, undefined],
+      ["/child/src/newFile.ts", undefined, undefined],
     ]);
     expect(workspaceSearch).not.toHaveBeenCalled();
   });
