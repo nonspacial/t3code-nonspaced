@@ -262,6 +262,11 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
 
   const updateRestartMarkers = new Set<string>();
   const updateMarkerContents = new Map<string, string>();
+  const resourceFiles = new Map(
+    options.appUpdateYml === undefined
+      ? []
+      : [["/missing/resources/app-update.yml", options.appUpdateYml]],
+  );
   const installRecords = new Map<string, string>();
   const deletedFiles = new Set<string>();
   let previousInstallRecord = options.installRecord;
@@ -283,13 +288,12 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
             }),
           ),
     readFileString: (path) => {
+      const marker = updateMarkerContents.get(path) ?? resourceFiles.get(path);
+      if (marker !== undefined) return Effect.succeed(marker);
       const installRecord = isInstallRecord(path)
         ? (installRecords.get(path) ?? previousInstallRecord)
         : undefined;
       if (installRecord !== undefined) return Effect.succeed(installRecord);
-      if (path === "/missing/resources/app-update.yml" && options.appUpdateYml !== undefined) {
-        return Effect.succeed(options.appUpdateYml);
-      }
       return path === "/missing/resources/package-type" && options.packageType !== undefined
         ? Effect.succeed(options.packageType)
         : Effect.fail(

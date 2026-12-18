@@ -97,7 +97,7 @@ import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { getLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
 import { resolveShortcutCommand } from "~/keybindings";
-import { getKeyboardLayoutMap } from "~/keyboardLayout";
+import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { formatBytes } from "~/lib/formatBytes";
 import { observeResize } from "~/lib/observeResize";
