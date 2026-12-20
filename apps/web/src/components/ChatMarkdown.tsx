@@ -14,6 +14,7 @@ import {
   inlineCodeFilePathCandidate,
   parseMarkdownSandboxFileLink,
   markdownImageSizeKey,
+  safeDecodeURIComponent,
 } from "@t3tools/shared/markdownLinks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { isHostPath, isWindowsDrivePath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
@@ -243,6 +244,8 @@ import {
   MarkdownLinkContext,
   markdownDestination,
   markdownImageCopy,
+  resolvePanelFilePath,
+  threadPanelRoot,
 } from "./chat/ChatMarkdownMedia";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
@@ -854,7 +857,10 @@ function useChatMarkdownState(
           environmentId === null ? undefined : readPreparedConnection(environmentId)?.httpBaseUrl,
         createAssetUrl,
         onOpenFile: threadRef
-          ? (path) => useRightPanelStore.getState().openFile(threadRef, path)
+          ? (path) =>
+              useRightPanelStore
+                .getState()
+                .openFile(threadRef, resolvePanelFilePath(threadRef, path, cwd))
           : undefined,
       });
     void resolvePreview().then(
@@ -1176,25 +1182,10 @@ function useChatMarkdownState(
       caseInsensitiveMatch()
     );
   };
-  const threadPanelRoot = (ref: ScopedThreadRef) => {
-    const shell = readThreadShell(ref);
-    return (
-      shell?.worktreePath ??
-      projects.find(
-        (project) => project.environmentId === environmentId && project.id === shell?.projectId,
-      )?.workspaceRoot
-    );
-  };
   const openFileInPanel = (fileLinkMeta: MarkdownFileLinkMeta, panelPath: string) => {
     if (!threadRef) return;
-    // The panel reads relative paths from its host thread's folder. A pull request body's `cwd` is
-    // the checkout of its repository, and a side chat's can be its own folder.
-    const panelRoot = threadPanelRoot(rightPanelHostRef(threadRef));
     const openAt = (path: string) => {
-      const target =
-        cwd && panelRoot !== undefined && cwd !== panelRoot
-          ? resolveWorkspaceFilePath(path, cwd)
-          : path;
+      const target = resolvePanelFilePath(threadRef, path, cwd);
       const openFile = () =>
         fileLinkMeta.view === undefined
           ? useRightPanelStore.getState().openFile(threadRef, target, fileLinkMeta.line, undefined)
@@ -1205,7 +1196,7 @@ function useChatMarkdownState(
         void openBlendLink({
           threadRef,
           path: target,
-          workspaceRoot: panelRoot,
+          workspaceRoot: threadPanelRoot(rightPanelHostRef(threadRef)),
           view: fileLinkMeta.view,
           openFile,
         });
@@ -2063,8 +2054,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const mediaKind = mediaKindFromPath(classifiedSrc);
     if (mediaKind === "audio") {
       const filePath = imageSource._tag === "WorkspaceFile" ? imageSource.path : null;
+      const segment = (filePath ?? classifiedSrc.split(/[?#]/, 1)[0] ?? "").split(/[\\/]/).at(-1);
       const name =
-        (filePath ?? classifiedSrc.split(/[?#]/, 1)[0] ?? "").split(/[\\/]/).at(-1) ||
+        (segment && filePath === null ? safeDecodeURIComponent(segment) : segment) ||
         altText ||
         "Audio";
       if (imageSource._tag !== "Direct" && !(filePath && threadRef)) {
