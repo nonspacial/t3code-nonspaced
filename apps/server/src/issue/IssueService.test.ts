@@ -231,6 +231,9 @@ function projectServiceLayer(projects: ReadonlyArray<OrchestrationProjectShell>)
               workspaceRoot: project.workspaceRoot,
               defaultModelSelection: project.defaultModelSelection,
               scripts: project.scripts,
+              ...(project.trackedFolders === undefined
+                ? {}
+                : { trackedFolders: project.trackedFolders }),
               createdAt: project.createdAt,
               updatedAt: project.updatedAt,
             },
@@ -250,6 +253,7 @@ function makeService(input: {
   readonly trackers: ReadonlyArray<IssueTrackerApi>;
   readonly bindings?: Record<string, IssueTrackerProjectBinding>;
   readonly unreadableBindings?: boolean;
+  readonly folderIdentities?: Record<string, RepositoryIdentity>;
 }) {
   return Effect.gen(function* () {
     const bindingsLayer = Layer.effect(
@@ -286,7 +290,7 @@ function makeService(input: {
           Layer.succeed(
             RepositoryIdentityResolver.RepositoryIdentityResolver,
             RepositoryIdentityResolver.RepositoryIdentityResolver.of({
-              resolve: () => Effect.succeed(null),
+              resolve: (cwd) => Effect.succeed(input.folderIdentities?.[cwd] ?? null),
             }),
           ),
         ),
@@ -436,6 +440,25 @@ describe("IssueService", () => {
       // `web` only lends its tracker; the MCP link tool refuses to store the link under it.
       expect(resolved).toMatchObject({ projectId: "web", scope: "acme/api", writable: false });
       expect(yield* service.detail(resolved)).toMatchObject({ key: "5", writable: false });
+
+      // A repository in one of the project's tracked folders is the project's own.
+      const nested = yield* makeService({
+        projects: [
+          project({ id: "web", repository: "acme/web" }),
+          { ...project({ id: "group" }), trackedFolders: [{ path: "/w/group/api", name: "api" }] },
+        ],
+        trackers: [fakeTracker()],
+        folderIdentities: {
+          "/w/group/api": project({ id: "api", repository: "acme/api" }).repositoryIdentity!,
+        },
+      });
+      const owned = yield* nested.resolveUrl(
+        "https://github.com/acme/api/issues/5",
+        "group" as ProjectId,
+      );
+      expect(owned).toMatchObject({ projectId: "group", scope: "acme/api", writable: true });
+      expect(yield* nested.detail(owned)).toMatchObject({ key: "5", writable: true });
+      yield* nested.comment({ ...owned, body: "ok" });
     }).pipe(Effect.scoped),
   );
 
