@@ -1,6 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { ActiveProjectTarget } from "../hooks/useActiveProjectTarget";
 import type { ProgramToOpen } from "./programs/useOpenInProgram";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
   foldSearchQuery,
   isMessagePhraseMatch,
@@ -500,6 +501,7 @@ export type BuildThreadActionItemsThread = Pick<
   | "environmentId"
   | "id"
   | "lineage"
+  | "latestRun"
   | "latestUserMessageAt"
   | "modelSelection"
   | "projectId"
@@ -583,7 +585,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
         description,
         descriptionBelow: true,
         timestamp: formatRelativeTimeLabel(
-          thread.latestUserMessageAt ?? thread.updatedAt ?? thread.createdAt,
+          resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
           undefined,
           resolve,
         ),
