@@ -291,12 +291,36 @@ const make = Effect.gen(function* () {
       ]),
     );
 
+  /**
+   * A project's tracked folders that are repositories of their own, each served from its folder
+   * like the pull request index does. Only references the project's own remote misses look here:
+   * a project may track many folders, and listings read every scope they find.
+   */
+  const resolveFolderTrackers = (project: OrchestrationProjectShell) =>
+    Effect.forEach(
+      project.trackedFolders ?? [],
+      (folder) =>
+        repositoryIdentities.resolve(folder.path).pipe(
+          Effect.orElseSucceed(() => null),
+          Effect.map((repositoryIdentity) => {
+            if (repositoryIdentity === null) return [];
+            const checkout = { ...project, workspaceRoot: folder.path, repositoryIdentity };
+            return resolveGitHostBindings(checkout).map((binding) => ({
+              project: checkout,
+              ...binding,
+            }));
+          }),
+        ),
+      { concurrency: SCOPE_CONCURRENCY },
+    ).pipe(Effect.map((folders) => folders.flat()));
+
   const listProjects = (filter: {
     readonly projectId?: IssueListInput["projectId"];
     readonly excludeProjectIds?: IssueListInput["excludeProjectIds"];
     readonly host?: string | undefined;
     /** The link's `host:port`, for a host whose binding keeps its port. */
     readonly authority?: string | undefined;
+    readonly withFolders?: boolean;
   }) =>
     (filter.projectId === undefined
       ? projects.listShells()
@@ -334,6 +358,10 @@ const make = Effect.gen(function* () {
               resolveProjectTracker(project, bound.get(project.id)).pipe(
                 Effect.map((candidates) =>
                   candidates.map((candidate) => ({ project, ...candidate })),
+                ),
+                Effect.zipWith(
+                  filter.withFolders === true ? resolveFolderTrackers(project) : Effect.succeed([]),
+                  (own, folders) => [...own, ...folders],
                 ),
               ),
             { concurrency: SCOPE_CONCURRENCY },
@@ -419,33 +447,35 @@ const make = Effect.gen(function* () {
    * host is served by the project but marked read-only. A project with two trackers serves the
    * one the reference names, and one with no binding for a standalone tracker still serves it.
    */
-  const requireProject = (
+  const requireProject = Effect.fnUntraced(function* (
     ref: IssueScopeRef,
-  ): Effect.Effect<SupportedProject & { readonly writable: boolean }, IssueError> =>
-    listProjects({ projectId: ref.projectId }).pipe(
-      Effect.flatMap(
-        Effect.fnUntraced(function* ({ supported }) {
-          const host = ref.host?.trim().toLowerCase();
-          const onTracker = supported.filter((candidate) => candidate.tracker === ref.tracker);
-          const api = yield* registry.get(ref.tracker);
-          if (onTracker.length === 0 && api !== null && isStandaloneIssueTracker(api)) {
-            return yield* requireStandaloneProject(ref, api);
-          }
-          const onHost = onTracker.filter(
-            (candidate) => host === undefined || candidate.host === host,
-          );
-          const scope = ref.scope.trim();
-          const own = onHost.find(
-            (candidate) => candidate.scope.toLowerCase() === scope.toLowerCase(),
-          );
-          const served = own ?? onHost[0];
-          if (served === undefined) {
-            return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
-          }
-          return { ...served, scope, writable: own !== undefined };
-        }),
-      ),
-    );
+  ): Effect.fn.Return<SupportedProject & { readonly writable: boolean }, IssueError> {
+    const host = ref.host?.trim().toLowerCase();
+    const scope = ref.scope.trim();
+    const api = yield* registry.get(ref.tracker);
+    const standalone = api !== null && isStandaloneIssueTracker(api) ? api : null;
+    const onHostOf = (supported: ReadonlyArray<SupportedProject>) =>
+      supported.filter(
+        (candidate) =>
+          candidate.tracker === ref.tracker && (host === undefined || candidate.host === host),
+      );
+    const ownOf = (onHost: ReadonlyArray<SupportedProject>) =>
+      onHost.find((candidate) => candidate.scope.toLowerCase() === scope.toLowerCase());
+    let { supported } = yield* listProjects({ projectId: ref.projectId });
+    if (standalone === null && ownOf(onHostOf(supported)) === undefined) {
+      ({ supported } = yield* listProjects({ projectId: ref.projectId, withFolders: true }));
+    }
+    if (standalone !== null && !supported.some((candidate) => candidate.tracker === ref.tracker)) {
+      return yield* requireStandaloneProject(ref, standalone);
+    }
+    const onHost = onHostOf(supported);
+    const own = ownOf(onHost);
+    const served = own ?? onHost[0];
+    if (served === undefined) {
+      return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
+    }
+    return { ...served, scope, writable: own !== undefined };
+  });
 
   const requireWritable = (ref: IssueScopeRef, operation: string) =>
     requireProject(ref).pipe(
@@ -878,11 +908,17 @@ const make = Effect.gen(function* () {
   const projectScope: IssueService["Service"]["projectScope"] = Effect.fn(
     "IssueService.projectScope",
   )(function* (projectId, select) {
-    const { supported } = yield* listProjects({ projectId });
+    const named = select?.scope?.trim().toLowerCase();
+    let { supported } = yield* listProjects({ projectId });
+    if (
+      named !== undefined &&
+      !supported.some((candidate) => candidate.scope.toLowerCase() === named)
+    ) {
+      ({ supported } = yield* listProjects({ projectId, withFolders: true }));
+    }
     if (supported.length === 0) {
       return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
     }
-    const named = select?.scope?.trim().toLowerCase();
     const prefix = select?.key?.toLowerCase();
     const own =
       named === undefined
@@ -970,7 +1006,20 @@ const make = Effect.gen(function* () {
         return { lender, served, resolved };
       };
       if (standalone === null) {
-        const found = serve(onTracker);
+        const owns = (project: SupportedProject) => {
+          const own = project.scope.toLowerCase();
+          return own === scope || own === gitHost?.link.scopeAlias;
+        };
+        const nested =
+          preferredProjectId === undefined || onTracker.some(owns)
+            ? []
+            : (yield* listProjects({
+                projectId: preferredProjectId,
+                host: link.host,
+                authority,
+                withFolders: true,
+              })).supported.filter((project) => project.tracker === tracker && owns(project));
+        const found = serve([...nested, ...onTracker]);
         if (found === null) {
           return yield* new IssueOperationError({
             operation: "resolveUrl",
