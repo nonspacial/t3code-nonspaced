@@ -35,6 +35,11 @@ const entities = vi.hoisted(() => ({
   extensionSearches: [] as Array<ReadonlyArray<string>>,
   /** Folders searched for `.blend` files. */
   blendSearches: [] as string[],
+  preloadThreadPullRequestsPanel: vi.fn(),
+}));
+vi.mock("./chat/rightPanelSurfacePreload", async (original) => ({
+  ...(await original<typeof import("./chat/rightPanelSurfacePreload")>()),
+  preloadThreadPullRequestsPanel: entities.preloadThreadPullRequestsPanel,
 }));
 // The project search a picker sends, held to the RPC's own input schema as the server holds it.
 vi.mock("../state/queries", async (original) => {
@@ -197,6 +202,26 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.searchByExtension = state.searchByExtension ?? true;
   entities.hostedPrograms = state.hostedPrograms ?? false;
   entities.profiles = state.profiles ?? [];
+  entities.preloadThreadPullRequestsPanel.mockClear();
+}
+
+function setupThreadWithLinkedPullRequest() {
+  const thread = makeThreadFixture({
+    environmentId: EnvironmentId.make("local"),
+    pullRequests: [
+      {
+        host: "github.com",
+        repository: "acme/app",
+        number: 1,
+        url: "https://github.com/acme/app/pull/1",
+        source: "manual",
+        linkedAt: "2026-03-01T00:00:00.000Z",
+        snapshot: null,
+        stack: null,
+      },
+    ],
+  });
+  setup({ threads: [thread], activeThread: thread });
 }
 
 function makeProject(title: string): Project {
@@ -345,6 +370,33 @@ describe("CommandPalette open intents", () => {
     const option = page.getByRole("option", { name: /Scratchpad investigation/ });
     await expect.element(option).toBeVisible();
     await expect.element(option.getByText("Remote")).toBeVisible();
+  });
+
+  it("preloads the linked items panel when hover after typing highlights its row", async () => {
+    setupThreadWithLinkedPullRequest();
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({});
+    await userEvent.fill(page.getByRole("combobox"), "linked");
+    const option = page.getByRole("option", { name: /Show linked items/ });
+    await option.hover();
+
+    await expect.element(option).toHaveAttribute("data-highlighted");
+    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
+  });
+
+  it("preloads the linked items panel when ArrowDown after typing highlights its row", async () => {
+    setupThreadWithLinkedPullRequest();
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({});
+    await userEvent.fill(page.getByRole("combobox"), "linked");
+    const option = page.getByRole("option", { name: /Show linked items/ });
+    await expect.element(option).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}");
+
+    await expect.element(option).toHaveAttribute("data-highlighted");
+    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
   });
 });
 
