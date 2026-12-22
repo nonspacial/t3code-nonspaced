@@ -269,6 +269,7 @@ function OpenProjectFilePicker(
         ) : null
       }
       inputProps={{
+        dir: "ltr",
         placeholder: folders
           ? gt`Search folders…`
           : shownExtensions === undefined

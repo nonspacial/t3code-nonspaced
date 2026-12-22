@@ -1,7 +1,8 @@
 import {
   type EnvironmentId,
-  type ProjectId,
   hostedProgramMcpServers,
+  type OrchestrationV2AppThread,
+  type ProjectId,
   type ProviderInstanceId,
   type ResolvedMcpServer,
   type ThreadId,
@@ -74,6 +75,10 @@ export interface McpProviderSessionConfig {
   readonly hostedBlender?: HostedBlenderMcpLaunch;
   /** Hosted programs' registered MCPs this session gets, Blender's among them when it has it. */
   readonly programMcps?: ReadonlyArray<ProgramMcpRegistration>;
+  /** Recheck gateway routes before deciding whether a live process can serve this turn. */
+  readonly refreshGatewayTools?: (
+    thread: OrchestrationV2AppThread,
+  ) => Effect.Effect<McpProviderSessionConfig | undefined>;
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
   readonly mcpProject?:
