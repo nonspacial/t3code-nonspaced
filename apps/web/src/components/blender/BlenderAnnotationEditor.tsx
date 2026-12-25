@@ -1,10 +1,10 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   HostedBlenderHits,
   HostedBlenderKeptFile,
   HostedBlenderViewCapture,
-  ProjectId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
 import { isSceneChanged } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";

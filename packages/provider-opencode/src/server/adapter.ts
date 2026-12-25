@@ -13,34 +13,38 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { getModelSelectionStringOptionValue, trimMessageText } from "@t3tools/shared/model";
 import { causeErrorTag } from "@t3tools/shared/observability";
+import { mcpServerVariableRecord } from "@t3tools/contracts/agentTools";
+import type {
+  PlanId,
+  ProviderSessionId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2PlanStep,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderRef,
+  OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import {
-  type AgentFeedbackMode,
   defaultInstanceIdForDriver,
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2PlanStep,
-  type OrchestrationV2ProviderFailure,
-  type OrchestrationV2ProviderRef,
-  type OrchestrationV2ProviderRetry,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-  type PlanId,
   ProviderDriverKind,
-  ProviderSetupError,
   type ProviderInstanceId,
-  type ProviderRequestKind,
-  type ProviderSessionId,
-  mcpServerVariableRecord,
-  type RuntimeRequestId,
-  type ThreadId,
-  settingsSecretLiteral,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import type { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
+import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
+import { settingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
 import type { OpenCodeSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";
@@ -1295,6 +1299,10 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
         const scope = yield* Effect.scope;
         const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
+        const environment = {
+          ...options.environment,
+          ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
+        };
         const connection = yield* runtime.connectToOpenCodeServer({
           binaryPath: options.settings.binaryPath,
           directory: cwd,
@@ -1303,10 +1311,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             ? { serverPassword: settingsSecretLiteral(options.settings.serverPassword) }
             : {}),
           // An external server keeps the environment it was started with.
-          environment: {
-            ...options.environment,
-            ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
-          },
+          environment,
         });
         const broken = brokenVersionDetail({
           name: "OpenCode",
@@ -1366,7 +1371,13 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
         yield* Effect.forEach(
           connection.external || mcpSession === undefined
             ? []
-            : McpProviderSession.sessionMcpServers(mcpSession),
+            : McpProviderSession.sessionMcpServers(
+                (yield* McpProviderSession.withCommandsOnFirstUse(mcpSession, {
+                  agent: "opencode",
+                  cwd,
+                  environment,
+                })) ?? mcpSession,
+              ),
           (server) =>
             OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
               client.mcp.add({
@@ -4086,6 +4097,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           },
           abortController: AbortController,
           messageText: string,
+          onPromptOffer: NonNullable<
+            ProviderAdapter.ProviderAdapterTurnInput["onPromptOffer"]
+          > = Effect.void,
         ) {
           const sendIfLive =
             <A>(send: (signal: AbortSignal) => Promise<A>) =>
@@ -4117,6 +4131,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 Effect.orElseSucceed(() => []),
               )).find((entry) => entry.name === match[1])
             : undefined;
+          yield* onPromptOffer;
           if (!command) {
             return yield* sdkCall(
               "session.promptAsync",
@@ -5173,6 +5188,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 },
                 admissionAbortController!,
                 turnInput.message.text,
+                turnInput.onPromptOffer,
               ).pipe(
                 Effect.tapError((cause) =>
                   admissionAbortController!.signal.aborted
@@ -5539,13 +5555,27 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               }
               const messages = yield* readMessages(sessionId);
               let boundaryMessageId: string | undefined;
-              if (rollbackInput.target.type === "thread_start") {
-                boundaryMessageId = messages.find(({ info }) => info.role === "user")?.info.id;
-              } else {
+              if (rollbackInput.target.type === "provider_turn") {
                 boundaryMessageId = openCodeBoundaryAfterProviderTurn(
                   rollbackInput.providerThreadTurns,
                   rollbackInput.target.providerTurn.id,
                 );
+              } else if (rollbackInput.providerThread.forkedFrom !== null) {
+                // A native fork starts with inherited messages, before its first local turn.
+                // Dropped prompts never reached OpenCode, so they cannot mark that point.
+                const localTurns = rollbackInput.providerThreadTurns;
+                const [first] = localTurns
+                  .filter((turn) => !turn.promptDropped)
+                  .toSorted((left, right) => left.ordinal - right.ordinal);
+                boundaryMessageId = first?.nativeTurnRef?.nativeId ?? undefined;
+                const nothingSent = first === undefined && localTurns.length > 0;
+                if (boundaryMessageId === undefined && !nothingSent) {
+                  return yield* protocolError(
+                    "Cannot locate the first prompt in this OpenCode fork.",
+                  );
+                }
+              } else {
+                boundaryMessageId = messages.find(({ info }) => info.role === "user")?.info.id;
               }
               let retainedThread = rollbackInput.providerThread;
               if (boundaryMessageId !== undefined) {

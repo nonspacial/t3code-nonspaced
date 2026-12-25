@@ -1,4 +1,4 @@
-import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import {
   cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
@@ -8,7 +8,8 @@ import {
 } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 

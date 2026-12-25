@@ -1,4 +1,4 @@
-import type { HostedBlenderViewCapture } from "@t3tools/contracts";
+import type { HostedBlenderViewCapture } from "@t3tools/contracts/hostedBlender";
 import { modelViewFromHref } from "@t3tools/shared/modelView";
 import { describe, expect, it, vi } from "vite-plus/test";
 

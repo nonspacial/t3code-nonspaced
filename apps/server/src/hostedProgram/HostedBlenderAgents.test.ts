@@ -1,12 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the fake MCP is a script file the capture runs.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  type HostedProgramProfile,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { HostedBlenderMcpLaunch } from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";

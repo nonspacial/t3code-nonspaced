@@ -11,22 +11,24 @@ import {
   servesHostedPrograms,
 } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { blenderMasterOf } from "@t3tools/client-runtime/state/hosted-programs";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  type EnvironmentId,
   type HostedBlenderHeldList,
   type HostedBlenderRunningList,
-  BLENDER_PROFILE_ID,
-  hostedProgramAllowsAgents,
-  type HostedProgramProfileId,
   HostedBlenderError,
   type HostedBlenderMasterState,
   type HostedBlenderRole,
   type HostedBlenderSetupState,
   type HostedBlenderThreadState,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
+  hostedProgramAllowsAgents,
+  type HostedProgramProfileId,
   type HostedProgramListing,
   type HostedProgramMemoryReport,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import type { ModelView } from "@t3tools/shared/modelView";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useMessages } from "gt-react";
@@ -35,7 +37,9 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";

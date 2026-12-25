@@ -1,13 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  HostedProgramError,
-  type HostedProgramProfile,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { HostedProgramError } from "@t3tools/contracts/hostedBlender";
+import { type HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 import { useNavigation } from "@react-navigation/native";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";

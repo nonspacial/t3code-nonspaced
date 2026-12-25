@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   HostedProgramProfileDraft,
   HostedProgramProfileOverride,
   type HostedProgramListing,
@@ -8,7 +8,7 @@ import {
   hostedProgramAllowsAgents,
   hostedProgramBuiltIn,
   hostedProgramListingConfirmed,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages, Var } from "gt-react";

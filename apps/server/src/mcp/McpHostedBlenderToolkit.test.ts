@@ -4,16 +4,11 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  CommandId,
-  EnvironmentId,
-  type HostedBlenderThreadState,
-  type HostedProgramProfile,
-  type MessageId,
-  ProviderInstanceId,
-  type RuntimeMode,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, EnvironmentId, type MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type HostedBlenderThreadState } from "@t3tools/contracts/hostedBlender";
+import { type HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { SpawnExecutableResolution, type SpawnExecutableResolver } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -29,7 +24,8 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import { HeavyRunMachine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
 import { tempDir } from "../../testkit/HostedBlenderHost.ts";

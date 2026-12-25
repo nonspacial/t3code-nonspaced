@@ -2,15 +2,15 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { blendFactRows } from "@t3tools/client-runtime/model/blend-facts";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   BLEND_LARGE_FILE_BYTES,
   type BlendConversionStatus,
   type BlendPreview,
-  type EnvironmentId,
   isBlendPreviewError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/blendPreview";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { BoxIcon } from "lucide-react";

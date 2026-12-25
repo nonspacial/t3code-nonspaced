@@ -1,26 +1,30 @@
+import { EnvironmentScopeRequiredError } from "@t3tools/contracts/environmentConnectHttp";
 import {
-  BLENDER_PROFILE_ID,
   EnvironmentAuthInvalidError,
   EnvironmentConnectApprovalPendingError,
   EnvironmentOperationForbiddenError,
-  EnvironmentScopeRequiredError,
+} from "@t3tools/contracts/environmentHttp";
+import {
   type HostedBlenderMasterState,
   type HostedBlenderSetupCheck,
   type HostedBlenderSetupState,
+  type HostedBlenderRole,
+  type HostedBlenderThreadState,
+  type HostedProgramCopyTarget,
+  type HostedProgramState,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
   type HostedProgramListing,
   type HostedProgramProfile,
   hostedProgramBuiltIn,
   hostedProgramListingConfirmed,
-  type HostedBlenderRole,
-  type HostedBlenderThreadState,
   type HostedProgram,
-  type HostedProgramCopyTarget,
   type HostedProgramHookMessage,
   type HostedProgramLaunchPart,
   type HostedProgramLaunchPreview,
   type HostedProgramLaunchValue,
-  type HostedProgramState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import * as Schema from "effect/Schema";
 
 import {

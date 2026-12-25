@@ -1,5 +1,5 @@
 import type { CopyStatus, RailItem } from "@t3tools/client-runtime/state/hosted-programs";
-import type { HostedBlenderRole } from "@t3tools/contracts";
+import type { HostedBlenderRole } from "@t3tools/contracts/hostedBlender";
 import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";

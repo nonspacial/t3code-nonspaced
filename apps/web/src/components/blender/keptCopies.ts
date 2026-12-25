@@ -1,10 +1,10 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   HostedBlenderKeptCopy,
   HostedBlenderMasterState,
   HostedBlenderThreadState,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
 import { create } from "zustand";
 
 /**

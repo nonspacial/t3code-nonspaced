@@ -1,4 +1,4 @@
-import { HeavyRunToolError } from "@t3tools/contracts";
+import { HeavyRunToolError } from "@t3tools/contracts/heavyRun";
 import * as Effect from "effect/Effect";
 
 import * as AgentHeavyRuns from "../../../heavyRun/AgentHeavyRuns.ts";

@@ -2,18 +2,20 @@
 // path, and removes a held copy's folder only while empty, which FileSystem's remove can't.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  BLENDER_PROFILE_ID,
-  type HostedProgramProfileId,
   HostedProgramError,
   type HostedBlenderHeldBehind,
   type HostedBlenderHeldList,
   type HostedBlenderKeptCopy,
   type HostedBlenderRunningList,
   HostedBlenderRole,
-  ThreadId,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedProgramProfileId,
   type HostedProgramProfile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -24,7 +26,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
@@ -84,8 +86,8 @@ export interface WorkingCopiesHost {
   readonly publishNow: () => Effect.Effect<void>;
   readonly writeAtomically: (
     target: string,
-    write: (to: string) => Effect.Effect<void, PlatformError>,
-  ) => Effect.Effect<void, PlatformError>;
+    write: (to: string) => Effect.Effect<void, PlatformError.PlatformError>,
+  ) => Effect.Effect<void, PlatformError.PlatformError>;
   readonly threadRoot: (threadId: ThreadId) => Effect.Effect<string | undefined>;
   readonly threadFinished: (threadId: ThreadId) => Effect.Effect<boolean>;
   readonly threadLookup: (threadId: ThreadId) => Effect.Effect<Option.Option<ThreadShell>>;
@@ -684,7 +686,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   const onCopy = <A, E, R>(
     id: string,
     act: (record: WorkingCopyRecord) => Effect.Effect<A, E, R>,
-  ): Effect.Effect<A | undefined, E | PlatformError, R> =>
+  ): Effect.Effect<A | undefined, E | PlatformError.PlatformError, R> =>
     Effect.suspend(() => {
       const found = workingCopies.get(id);
       if (found === undefined) return Effect.undefined;
@@ -1393,7 +1395,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         path.dirname(master),
         `${path.basename(master, extension)}.backup-${stamp}${attempt === 1 ? "" : `-${attempt}`}${extension}`,
       );
-    const linkFree = (attempt: number): Effect.Effect<string, PlatformError> =>
+    const linkFree = (attempt: number): Effect.Effect<string, PlatformError.PlatformError> =>
       fileSystem.link(copy, timestamped(attempt)).pipe(
         Effect.as(timestamped(attempt)),
         Effect.catchIf(

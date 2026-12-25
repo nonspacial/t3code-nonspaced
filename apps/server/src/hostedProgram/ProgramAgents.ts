@@ -1,32 +1,34 @@
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  BLENDER_PROFILE_ID,
   HostedProgramError,
   type HostedBlenderKeptFile,
   type HostedBlenderRole,
   HostedProgramToolError,
-  HostedProgramHookMessage,
-  type HostedProgramInputAction,
   type HostedBlenderToolMasterOpenResult,
   type HostedBlenderToolStartResult,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
+  HostedProgramHookMessage,
   type HostedProgramProfile,
   type HostedProgramProfileDraft,
   type HostedProgramProfileId,
+  HostedProgramUnknownProfileError,
+  hostedProgramMcpServers,
+} from "@t3tools/contracts/hostedProgram";
+import {
+  type HostedProgramInputAction,
   type HostedProgramToolCopyBackResult,
   type HostedProgramToolMasterCloseResult,
   type HostedProgramToolMasterOpenResult,
   type HostedProgramToolOpenResult,
   type HostedProgramToolProfileDeleteResult,
   type HostedProgramToolProfileSaveResult,
-  HostedProgramUnknownProfileError,
   type HostedProgramToolProfilesResult,
   type HostedProgramToolQuitResult,
   type HostedProgramToolScreenshotResult,
   type HostedProgramToolStatusResult,
-  hostedProgramMcpServers,
-  CommandId,
-  MessageId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgramMcp";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

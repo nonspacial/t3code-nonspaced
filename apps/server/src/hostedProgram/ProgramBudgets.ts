@@ -1,11 +1,10 @@
+import type { HeavyRun, HeavyRunProgram } from "@t3tools/contracts/heavyRun";
 import type {
-  HeavyRun,
-  HeavyRunProgram,
   HostedProgramGpu,
   HostedProgramMemoryHolder,
   HostedProgramMemoryReport,
   HostedProgramProfile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

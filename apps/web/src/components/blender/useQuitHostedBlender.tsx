@@ -9,12 +9,9 @@ import {
   quitFileOf,
 } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { hookAnswers } from "@t3tools/client-runtime/state/hosted-programs";
-import {
-  BLENDER_PROFILE_ID,
-  type HostedBlenderKeptFile,
-  type HostedProgram,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type HostedBlenderKeptFile } from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID, type HostedProgram } from "@t3tools/contracts/hostedProgram";
 import type * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";

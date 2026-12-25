@@ -2,7 +2,7 @@ import {
   HostedProgramLaunchCondition,
   type HostedProgramLaunchPreview,
   type HostedProgramProfile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import {

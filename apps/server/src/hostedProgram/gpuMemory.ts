@@ -1,4 +1,4 @@
-import type { HostedProgramGpu } from "@t3tools/contracts";
+import type { HostedProgramGpu } from "@t3tools/contracts/hostedProgram";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

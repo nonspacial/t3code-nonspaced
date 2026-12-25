@@ -1,14 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
-  BLENDER_PROFILE_ID,
-  type EnvironmentId,
   type HostedBlenderSetupCheck,
   type HostedBlenderSetupItem,
   type HostedBlenderSetupResult,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts/hostedProgram";
 import {
   blenderHosting,
   blenderHostingPatch,

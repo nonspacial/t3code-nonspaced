@@ -3,7 +3,7 @@ import type {
   HostedBlenderSetupCheck,
   HostedBlenderSetupItem,
   HostedBlenderSetupResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 

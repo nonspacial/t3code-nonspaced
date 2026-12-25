@@ -4,7 +4,8 @@ import {
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { HostedBlenderError, type ScopedThreadRef } from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { HostedBlenderError } from "@t3tools/contracts/hostedBlender";
 import * as Schema from "effect/Schema";
 import { BoxIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";

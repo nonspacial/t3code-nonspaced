@@ -1,10 +1,9 @@
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PreviewAnnotationPoint,
   PreviewAnnotationRegionTarget,
   PreviewAnnotationStrokeTarget,
-  ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { T, useGT, useMessages } from "gt-react";
 import {
   EraserIcon,

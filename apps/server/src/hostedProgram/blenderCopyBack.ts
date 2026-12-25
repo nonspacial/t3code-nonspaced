@@ -1,7 +1,7 @@
 // An agent's copy-back of Blender objects without a hosted Blender: `blender -b` opens the master,
 // appends the named objects from the working copy over it, and saves the result for T3 to put in
 // the master's place. Kept as a string so it ships inside the server bundle.
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

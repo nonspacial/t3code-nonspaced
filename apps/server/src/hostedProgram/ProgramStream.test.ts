@@ -7,10 +7,10 @@ import {
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE,
-  ThreadId,
   type AuthEnvironmentScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE } from "@t3tools/contracts/hostedBlender";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -19,7 +19,8 @@ import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpRouter, HttpServer } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 
 import { makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";

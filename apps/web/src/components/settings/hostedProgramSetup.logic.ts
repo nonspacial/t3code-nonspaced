@@ -1,4 +1,4 @@
-import { type HostedProgramListing, hostedProgramBuiltIn } from "@t3tools/contracts";
+import { type HostedProgramListing, hostedProgramBuiltIn } from "@t3tools/contracts/hostedProgram";
 
 /**
  * The hosted programs route's search: `create` opens Create with agent's form, as the Programs

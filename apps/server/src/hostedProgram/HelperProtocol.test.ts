@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { HostedBlenderInputMessage } from "@t3tools/contracts";
+import type { HostedBlenderInputMessage } from "@t3tools/contracts/hostedBlender";
 
 import { HelperPacketReader, helperCommandForInput } from "./HelperProtocol.ts";
 

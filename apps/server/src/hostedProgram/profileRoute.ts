@@ -1,13 +1,13 @@
+import { type HostedBlenderRunningList } from "@t3tools/contracts/hostedBlender";
 import {
   BLENDER_PROFILE_ID,
-  type HostedBlenderRunningList,
   type HostedProgramLaunchPreview,
   type HostedProgramLaunchValue,
   type HostedProgramListing,
   type HostedProgramMcpPreview,
   type HostedProgramProfile,
   HostedProgramUnknownProfileError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

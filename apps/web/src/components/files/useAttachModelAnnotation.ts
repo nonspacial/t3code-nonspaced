@@ -1,4 +1,4 @@
-import type { PreviewAnnotationPayload } from "@t3tools/contracts";
+import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { useGT } from "gt-react";
 
 import { readComposerImageBytes } from "~/components/chat/composerAttachmentFiles";

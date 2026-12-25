@@ -1,4 +1,4 @@
-import type { HostedProgramMcpPreview } from "@t3tools/contracts";
+import type { HostedProgramMcpPreview } from "@t3tools/contracts/hostedProgram";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -9,7 +9,8 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import {

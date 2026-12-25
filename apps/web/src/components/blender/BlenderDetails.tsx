@@ -3,13 +3,12 @@ import {
   otherPrograms,
   quitFileOf,
 } from "@t3tools/client-runtime/state/hosted-program-environment";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  BLENDER_PROFILE_ID,
   type HostedBlenderRole,
   type HostedBlenderRunningState,
-  type HostedProgram,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID, type HostedProgram } from "@t3tools/contracts/hostedProgram";
 import { useNavigate } from "@tanstack/react-router";
 import { CopyCheckIcon, InfoIcon, PictureInPicture2Icon, PowerIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";

@@ -6,6 +6,8 @@ import {
   HostedBlenderToolStartInput,
   HostedBlenderToolStartResult,
   HostedBlenderToolStatusResult,
+} from "@t3tools/contracts/hostedBlender";
+import {
   HostedProgramToolCopyBackInput,
   HostedProgramToolCopyBackResult,
   HostedProgramToolInputInput,
@@ -26,12 +28,14 @@ import {
   HostedProgramToolScreenshotInput,
   HostedProgramToolScreenshotResult,
   HostedProgramToolStatusResult,
-  OrchestratorMcpFailure,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgramMcp";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as HostedProgram from "../../../hostedProgram/HostedProgram.ts";
 import * as HostedBlenderAgents from "../../../hostedProgram/HostedBlenderAgents.ts";

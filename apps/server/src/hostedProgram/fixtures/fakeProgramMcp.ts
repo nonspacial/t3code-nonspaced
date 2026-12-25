@@ -1,4 +1,4 @@
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import type { HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 
 /**
  * FakeCAD's MCP: newline-delimited JSON-RPC over stdio, as any profile's registered MCP speaks

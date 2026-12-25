@@ -1,27 +1,29 @@
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   HostedBlenderSetupError,
-  BLENDER_PROFILE_ID,
   HOSTED_BLENDER_STREAM_PATH,
   HostedBlenderError,
-  type EnvironmentId,
   type HostedBlenderKeptFile,
   type HostedBlenderSetupState,
-  type HostedProgramsSettings,
   type HostedBlenderSubscribeInput,
   type HostedBlenderThreadState,
-  type HostedProgramProfileId,
   type HostedProgramState,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedProgramsSettings,
+  type HostedProgramProfileId,
   HostedProgramUnknownProfileError,
   hostedProgramStreamPath,
-  type ServerSettings,
-  type ServerSettingsPatch,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { type ServerSettings, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { hostedProgramsFromLegacy } from "@t3tools/shared/serverSettings";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

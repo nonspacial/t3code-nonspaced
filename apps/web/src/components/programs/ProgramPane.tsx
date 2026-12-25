@@ -16,21 +16,22 @@ import {
   type HostedBlenderStreamStatus,
   VIEW_ONLY,
 } from "@t3tools/client-runtime/hosted-blender/stream";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  AuthOrchestrationReadScope,
-  BLENDER_PROFILE_ID,
-  type EnvironmentId,
   type HostedBlenderKeptCopy,
   type HostedBlenderMasterState,
   type HostedBlenderRequirement,
   type HostedBlenderRunningState,
-  type ProjectId,
   type HostedBlenderThreadState,
+  type HostedProgramState,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
   type HostedProgram,
   type HostedProgramProfileId,
-  type HostedProgramState,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { shownCopyTarget, streamAccessState } from "@t3tools/client-runtime/state/hosted-programs";
 import {

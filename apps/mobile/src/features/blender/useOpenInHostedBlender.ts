@@ -2,13 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { stillSavingText } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  BLENDER_PROFILE_ID,
-  type EnvironmentId,
-  HostedBlenderError,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { HostedBlenderError } from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts/hostedProgram";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";

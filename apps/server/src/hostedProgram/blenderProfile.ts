@@ -1,4 +1,4 @@
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import type { HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 
 import { BLENDER_MCP_READ_ONLY_TOOLS } from "../provider/hostedBlenderMcp.ts";
 

@@ -3,10 +3,12 @@ import type {
   HostedBlenderHits,
   HostedBlenderKeptFile,
   HostedBlenderViewCapture,
+} from "@t3tools/contracts/hostedBlender";
+import type {
   PreviewAnnotationPayload,
   PreviewAnnotationRegionTarget,
   PreviewAnnotationStrokeTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 
 import { markSamples, modelAnnotationPayload } from "../files/modelAnnotation";
 

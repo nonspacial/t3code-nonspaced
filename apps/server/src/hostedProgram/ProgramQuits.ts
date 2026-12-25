@@ -1,4 +1,4 @@
-import { HostedProgramError } from "@t3tools/contracts";
+import { HostedProgramError } from "@t3tools/contracts/hostedBlender";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

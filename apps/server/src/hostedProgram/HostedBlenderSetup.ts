@@ -1,15 +1,14 @@
+import { type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  BLENDER_PROFILE_ID,
   type HostedBlenderInstallResult,
   type HostedBlenderRequirement,
   HostedBlenderSetupError,
   type HostedBlenderSetupResult,
   type HostedBlenderSetupState,
   type HostedBlenderThreadState,
-  type ProjectId,
-  type ServerSettings as ServerSettingsValue,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts/hostedProgram";
+import { type ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { CommandResolutionCache, resolveCommandPath } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
@@ -26,7 +25,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { ChildProcessSpawner } from "effect/process";
+import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as BlenderDetection from "../blend/BlenderDetection.ts";
 import { expandHome } from "../blend/BlenderDetection.ts";

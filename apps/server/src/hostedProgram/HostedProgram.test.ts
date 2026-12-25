@@ -11,23 +11,22 @@ import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
+import { EnvironmentId, EventId, ThreadId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
-  EventId,
   HostedBlenderError,
   HostedBlenderSetupError,
   type HostedBlenderHeldList,
   type HostedBlenderRunningList,
   type HostedBlenderThreadState,
+  type HostedBlenderHeldBehind,
+} from "@t3tools/contracts/hostedBlender";
+import {
   type HostedProgramProfile,
   type HostedProgramProfileId,
-  type HostedBlenderHeldBehind,
-  type RuntimeMode,
-  ThreadId,
-  type HostedProgramInputAction,
-  ProjectId,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
+import { type HostedProgramInputAction } from "@t3tools/contracts/hostedProgramMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";

@@ -1,9 +1,10 @@
 import { programOfThread } from "@t3tools/client-runtime/state/hosted-program-environment";
-import type { HostedProgram, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { HostedProgram } from "@t3tools/contracts/hostedProgram";
 import { useEffect, useEffectEvent } from "react";
 import { create } from "zustand";
 
-import type { HostedBlenderRole } from "@t3tools/contracts";
+import type { HostedBlenderRole } from "@t3tools/contracts/hostedBlender";
 
 import { useHostedBlenderMasterState, useHostedProgramState } from "~/state/hostedProgram";
 

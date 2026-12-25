@@ -1,5 +1,8 @@
 // oxlint-disable effecttsgo/global-timers -- This WebView input runs without an Effect runtime.
-import type { HostedBlenderInputMessage, HostedBlenderPointerButton } from "@t3tools/contracts";
+import type {
+  HostedBlenderInputMessage,
+  HostedBlenderPointerButton,
+} from "@t3tools/contracts/hostedBlender";
 
 /** A point in stream pixels. */
 export interface TouchPoint {

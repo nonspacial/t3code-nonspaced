@@ -1,4 +1,4 @@
-import type { HostedBlenderInputMessage } from "@t3tools/contracts";
+import type { HostedBlenderInputMessage } from "@t3tools/contracts/hostedBlender";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createHostedBlenderTouch } from "./touch.ts";

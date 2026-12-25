@@ -1,10 +1,6 @@
-import {
-  HostedBlenderKeptFile,
-  HostedBlenderRole,
-  type HostedProgramProfile,
-  ThreadId,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+import { ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { HostedBlenderKeptFile, HostedBlenderRole } from "@t3tools/contracts/hostedBlender";
+import { type HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 import * as Schema from "effect/Schema";
 
 import { hookSupports, type ProgramHook } from "./controlHook.ts";

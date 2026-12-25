@@ -1,4 +1,4 @@
-import { BLENDER_PROFILE_ID, hostedProgramMcpServers } from "@t3tools/contracts";
+import { BLENDER_PROFILE_ID, hostedProgramMcpServers } from "@t3tools/contracts/hostedProgram";
 import {
   type McpProviderSessionConfig,
   programMcpHttpServers,

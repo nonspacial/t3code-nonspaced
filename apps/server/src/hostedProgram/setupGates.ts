@@ -1,4 +1,5 @@
-import type { HostedProgramProfileId, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { HostedProgramProfileId } from "@t3tools/contracts/hostedProgram";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 

@@ -1,4 +1,5 @@
-import { BLENDER_PROFILE_ID, hostedProgramAllowsAgents, type ThreadId } from "@t3tools/contracts";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BLENDER_PROFILE_ID, hostedProgramAllowsAgents } from "@t3tools/contracts/hostedProgram";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

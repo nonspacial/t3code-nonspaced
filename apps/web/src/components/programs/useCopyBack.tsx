@@ -1,10 +1,7 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  HostedProgramError,
-  type HostedProgramCopyBackResult,
-  type HostedProgramCopyTarget,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { HostedProgramError, type HostedProgramCopyTarget } from "@t3tools/contracts/hostedBlender";
+import { type HostedProgramCopyBackResult } from "@t3tools/contracts/hostedProgram";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";

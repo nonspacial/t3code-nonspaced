@@ -4,7 +4,7 @@ import {
   HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE,
   HostedBlenderStreamServerMessage,
   type HostedBlenderViewerMessage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

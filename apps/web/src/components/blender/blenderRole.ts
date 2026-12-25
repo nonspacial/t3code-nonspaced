@@ -1,8 +1,6 @@
-import type {
-  HostedBlenderRole,
-  HostedProgramProfileId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { HostedBlenderRole } from "@t3tools/contracts/hostedBlender";
+import type { HostedProgramProfileId } from "@t3tools/contracts/hostedProgram";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { create } from "zustand";
 

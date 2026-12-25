@@ -13,7 +13,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import type { PreviewAnnotationCameraView, PreviewAnnotationHit } from "@t3tools/contracts";
+import type { PreviewAnnotationCameraView, PreviewAnnotationHit } from "@t3tools/contracts/ipc";
 import type { ModelPreviewFormat } from "@t3tools/shared/filePreview";
 import type { ModelView } from "@t3tools/shared/modelView";
 

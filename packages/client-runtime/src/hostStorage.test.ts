@@ -1,4 +1,4 @@
-import type { HostGpuSnapshot } from "@t3tools/contracts";
+import type { HostGpuSnapshot } from "@t3tools/contracts/resourceTelemetry";
 import { describe, expect, it } from "vite-plus/test";
 import { summarizeHostStorage, threadGpuLoad, usageSplit } from "./hostStorage.ts";
 

@@ -6,7 +6,7 @@ import type {
   PreviewAnnotationRect,
   PreviewAnnotationRegionTarget,
   PreviewAnnotationStrokeTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import type { ViewSample } from "@t3tools/client-runtime/model/preview-scene";
 import { formatModelViewHash } from "@t3tools/shared/modelView";
 

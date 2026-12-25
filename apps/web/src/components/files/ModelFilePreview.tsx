@@ -9,7 +9,8 @@ import {
 } from "@t3tools/client-runtime/model/preview-scene";
 import { MODEL_DECODER_FILES } from "@t3tools/client-runtime/model/decoders";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import type { AssetResource, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ModelPreviewFormat } from "@t3tools/shared/filePreview";
 import type { ModelView as ModelCameraView } from "@t3tools/shared/modelView";
 import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react";

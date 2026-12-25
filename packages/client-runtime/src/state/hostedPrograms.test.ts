@@ -2,10 +2,10 @@ import type {
   HostedBlenderMasterState,
   HostedBlenderThreadState,
   HostedProgramState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
 import { describe, expect, it } from "vite-plus/test";
 
-import { EnvironmentScopeRequiredError } from "@t3tools/contracts";
+import { EnvironmentScopeRequiredError } from "@t3tools/contracts/environmentConnectHttp";
 
 import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
 import {

@@ -2,7 +2,7 @@ import {
   type HostedProgramLaunchPart,
   HostedProgramLaunchValue,
   type HostedProgramProfile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import * as Schema from "effect/Schema";
 
 import { WINE_DESKTOP_ENV, WINE_FIT_ENV, wineDesktopCommand, wineLaunchOf } from "./wineDesktop.ts";

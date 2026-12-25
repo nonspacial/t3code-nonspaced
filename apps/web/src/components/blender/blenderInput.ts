@@ -10,7 +10,7 @@ import type {
   HostedBlenderInputMessage,
   HostedBlenderKeymap,
   HostedBlenderPointerButton,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
 
 import { captureKeyboard } from "~/lib/keyboardCapture";
 

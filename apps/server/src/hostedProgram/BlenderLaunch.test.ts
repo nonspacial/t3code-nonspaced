@@ -1,6 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import type { HostedProgramLaunchPreview, HostedProgramLaunchValue } from "@t3tools/contracts";
+import type {
+  HostedProgramLaunchPreview,
+  HostedProgramLaunchValue,
+} from "@t3tools/contracts/hostedProgram";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { mcpPreview, roleEnvironment } from "./blenderMcpStdio.ts";

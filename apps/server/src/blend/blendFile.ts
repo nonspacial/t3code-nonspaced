@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeZlib from "node:zlib";
 
-import { BLEND_LARGE_FILE_BYTES } from "@t3tools/contracts";
+import { BLEND_LARGE_FILE_BYTES } from "@t3tools/contracts/blendPreview";
 import * as Schema from "effect/Schema";
 
 /**

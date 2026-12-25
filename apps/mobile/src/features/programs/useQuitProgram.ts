@@ -10,15 +10,11 @@ import {
   quitFileOf,
 } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { hookAnswers } from "@t3tools/client-runtime/state/hosted-programs";
-import {
-  BLENDER_PROFILE_ID,
-  type EnvironmentId,
-  type HostedBlenderRunningState,
-  type HostedProgram,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type HostedBlenderRunningState } from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID, type HostedProgram } from "@t3tools/contracts/hostedProgram";
 import type * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useContext, useState } from "react";
 

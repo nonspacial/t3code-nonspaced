@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import { HostedBlenderError } from "@t3tools/contracts";
+import { HostedBlenderError } from "@t3tools/contracts/hostedBlender";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
