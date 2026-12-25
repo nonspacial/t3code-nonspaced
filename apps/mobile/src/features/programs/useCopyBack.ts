@@ -1,11 +1,7 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  HostedProgramError,
-  type HostedProgramCopyBackResult,
-  type HostedProgramCopyTarget,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { HostedProgramError, type HostedProgramCopyTarget } from "@t3tools/contracts/hostedBlender";
+import { type HostedProgramCopyBackResult } from "@t3tools/contracts/hostedProgram";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";
 

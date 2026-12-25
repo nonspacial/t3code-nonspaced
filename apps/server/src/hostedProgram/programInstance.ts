@@ -1,10 +1,10 @@
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   HostedProgramError,
   type HostedBlenderReloadBlocker,
   type HostedBlenderRole,
-  type HostedProgramProfile,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
+import { type HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 import type * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";

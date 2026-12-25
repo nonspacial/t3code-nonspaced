@@ -14,7 +14,9 @@ import {
   profileOpenable,
   railItems,
 } from "@t3tools/client-runtime/state/hosted-programs";
-import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts/hostedProgram";
 import { BotIcon, PlusIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { Fragment, useEffect, useState } from "react";

@@ -1,12 +1,12 @@
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type HostedBlenderError as HostedBlenderErrorType,
   HostedBlenderError,
   HostedBlenderHits,
   type HostedBlenderRole,
   HostedBlenderViewCapture,
-  type HostedProgramProfile,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
+import { type HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Context from "effect/Context";
@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -418,16 +418,21 @@ export const make: (
 
   // Links are skipped, so nothing in the copy leads back to the desktop Blender's files.
   // Each folder level shares the first-use copy's span.
-  const copyWithoutLinks: (from: string, to: string) => Effect.Effect<void, PlatformError> =
-    Effect.fnUntraced(function* (from: string, to: string) {
-      yield* fileSystem.makeDirectory(to, { recursive: true });
-      for (const entry of yield* fileSystem.readDirectory(from)) {
-        const source = path.join(from, entry);
-        const info = yield* fileSystem.lstat(source);
-        if (info.type === "Directory") yield* copyWithoutLinks(source, path.join(to, entry));
-        else if (info.type === "File") yield* fileSystem.copyFile(source, path.join(to, entry));
-      }
-    });
+  const copyWithoutLinks: (
+    from: string,
+    to: string,
+  ) => Effect.Effect<void, PlatformError.PlatformError> = Effect.fnUntraced(function* (
+    from: string,
+    to: string,
+  ) {
+    yield* fileSystem.makeDirectory(to, { recursive: true });
+    for (const entry of yield* fileSystem.readDirectory(from)) {
+      const source = path.join(from, entry);
+      const info = yield* fileSystem.lstat(source);
+      if (info.type === "Directory") yield* copyWithoutLinks(source, path.join(to, entry));
+      else if (info.type === "File") yield* fileSystem.copyFile(source, path.join(to, entry));
+    }
+  });
 
   const userBlenderSettings = Effect.fnUntraced(function* () {
     const configHome = environment.XDG_CONFIG_HOME || path.join(homeDirectory, ".config");
@@ -455,22 +460,22 @@ export const make: (
   const listFolder: (
     dir: string,
     relative?: string,
-  ) => Effect.Effect<ReadonlyArray<string>, PlatformError> = Effect.fnUntraced(function* (
-    dir: string,
-    relative = "",
-  ) {
-    const entries: Array<string> = [];
-    for (const entry of (yield* fileSystem.readDirectory(path.join(dir, relative))).toSorted()) {
-      const child = path.join(relative, entry);
-      const info = yield* fileSystem.lstat(path.join(dir, child));
-      if (info.type === "Directory") entries.push(`${child}/`, ...(yield* listFolder(dir, child)));
-      else if (info.type === "File") {
-        const mtime = Option.getOrUndefined(info.mtime)?.getTime() ?? 0;
-        entries.push(`${child} ${String(info.size)} ${mtime}`);
+  ) => Effect.Effect<ReadonlyArray<string>, PlatformError.PlatformError> = Effect.fnUntraced(
+    function* (dir: string, relative = "") {
+      const entries: Array<string> = [];
+      for (const entry of (yield* fileSystem.readDirectory(path.join(dir, relative))).toSorted()) {
+        const child = path.join(relative, entry);
+        const info = yield* fileSystem.lstat(path.join(dir, child));
+        if (info.type === "Directory")
+          entries.push(`${child}/`, ...(yield* listFolder(dir, child)));
+        else if (info.type === "File") {
+          const mtime = Option.getOrUndefined(info.mtime)?.getTime() ?? 0;
+          entries.push(`${child} ${String(info.size)} ${mtime}`);
+        }
       }
-    }
-    return entries;
-  });
+      return entries;
+    },
+  );
   const withoutTimes = (entries: ReadonlyArray<string>) =>
     entries.map((entry) => entry.replace(/ \d+$/, ""));
 

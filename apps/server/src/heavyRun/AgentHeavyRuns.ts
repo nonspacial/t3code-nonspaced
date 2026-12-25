@@ -1,4 +1,5 @@
-import { CommandId, type HeavyRunToolResult, MessageId, RunId, ThreadId } from "@t3tools/contracts";
+import { CommandId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type HeavyRunToolResult } from "@t3tools/contracts/heavyRun";
 import { AgentScope, prependPath } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";

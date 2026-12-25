@@ -1,4 +1,4 @@
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import type { HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 import { describe, expect, it } from "vite-plus/test";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";

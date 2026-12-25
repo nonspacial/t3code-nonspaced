@@ -3,7 +3,7 @@ import type {
   PreviewAnnotationRect,
   PreviewAnnotationRegionTarget,
   PreviewAnnotationStrokeTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { msg } from "gt-react";
 
 import { strokePieces } from "./modelAnnotation";

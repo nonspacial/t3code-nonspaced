@@ -1,4 +1,4 @@
-import type { HostedBlenderInputMessage } from "@t3tools/contracts";
+import type { HostedBlenderInputMessage } from "@t3tools/contracts/hostedBlender";
 import { expect, it } from "vite-plus/test";
 
 import { installKeyboardCapture } from "~/lib/keyboardCapture";

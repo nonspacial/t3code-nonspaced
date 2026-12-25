@@ -5,15 +5,11 @@ import {
   hostedProgramProfilesKey,
 } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { blenderMasterOf } from "@t3tools/client-runtime/state/hosted-programs";
-import {
-  BLENDER_PROFILE_ID,
-  type EnvironmentId,
-  type HostedProgramProfileId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BLENDER_PROFILE_ID, type HostedProgramProfileId } from "@t3tools/contracts/hostedProgram";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironmentQuery } from "./query";

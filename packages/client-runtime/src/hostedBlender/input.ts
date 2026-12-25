@@ -1,4 +1,7 @@
-import type { HostedBlenderInputMessage, HostedBlenderKeymap } from "@t3tools/contracts";
+import type {
+  HostedBlenderInputMessage,
+  HostedBlenderKeymap,
+} from "@t3tools/contracts/hostedBlender";
 
 // `KeyboardEvent.code` names physical keys; these are their Linux evdev codes
 // (linux/input-event-codes.h). Blender gets the key, and the xkb keymap decides what it types.

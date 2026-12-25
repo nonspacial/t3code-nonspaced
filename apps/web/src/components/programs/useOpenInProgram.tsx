@@ -1,14 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { BLENDER_NAME } from "@t3tools/client-runtime/state/hosted-program-environment";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { HostedProgramError, NOT_PROGRAM_FILE } from "@t3tools/contracts/hostedBlender";
 import {
   BLENDER_PROFILE_ID,
-  HostedProgramError,
   type HostedProgramProfile,
   type HostedProgramProfileId,
-  NOT_PROGRAM_FILE,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 

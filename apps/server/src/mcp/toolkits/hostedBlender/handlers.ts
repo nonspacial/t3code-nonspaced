@@ -1,8 +1,8 @@
 import {
-  BLENDER_PROFILE_ID,
   HostedBlenderToolError,
   type HostedBlenderToolStatusResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts/hostedProgram";
 import * as Effect from "effect/Effect";
 
 import * as HostedProgram from "../../../hostedProgram/HostedProgram.ts";

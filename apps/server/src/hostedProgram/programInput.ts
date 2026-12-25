@@ -1,4 +1,4 @@
-import type { HostedProgramInputAction } from "@t3tools/contracts";
+import type { HostedProgramInputAction } from "@t3tools/contracts/hostedProgramMcp";
 import * as Effect from "effect/Effect";
 
 import type { HelperCommand } from "./HelperProtocol.ts";

@@ -1,8 +1,5 @@
-import {
-  BLENDER_PROFILE_ID,
-  type HostedProgramProfile,
-  HostedBlenderKeptFile,
-} from "@t3tools/contracts";
+import { HostedBlenderKeptFile } from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID, type HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 import * as Schema from "effect/Schema";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";

@@ -1,4 +1,4 @@
-import type { HostDiskSnapshot, HostResourcesSnapshot } from "@t3tools/contracts";
+import type { HostDiskSnapshot, HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
 
 const unroundedPercentOf = (fraction: number) => Math.max(0, Math.min(1, fraction)) * 100;
 

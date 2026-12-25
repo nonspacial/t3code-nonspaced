@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { HostedBlenderHeldBehind, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { HostedBlenderHeldBehind } from "@t3tools/contracts/hostedBlender";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

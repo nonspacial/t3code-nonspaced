@@ -6,14 +6,16 @@ import {
   launchValueToken,
   profileInstalled,
 } from "@t3tools/client-runtime/state/hosted-programs";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  BLENDER_PROFILE_ID,
-  type EnvironmentId,
-  FREECAD_PROFILE_ID,
-  TOUCHDESIGNER_PROFILE_ID,
   type HostedBlenderRunningList,
   type HostedBlenderSetupCheck,
   type HostedBlenderSetupState,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
+  FREECAD_PROFILE_ID,
+  TOUCHDESIGNER_PROFILE_ID,
   type HostedProgramLaunchCondition,
   type HostedProgramLaunchPreview,
   type HostedProgramLaunchValue,
@@ -25,7 +27,7 @@ import {
   hostedProgramBuiltIn,
   hostedProgramListingConfirmed,
   hostedProgramMcpServers,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, Var } from "gt-react";

@@ -3,7 +3,7 @@ import type {
   HostResourcesInput,
   HostResourcesSnapshot,
   HostThreadShare,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";

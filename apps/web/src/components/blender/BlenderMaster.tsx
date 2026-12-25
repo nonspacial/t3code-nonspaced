@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  BLENDER_PROFILE_ID,
   HostedBlenderError,
   type HostedBlenderMasterState,
   type HostedBlenderReloadBlocker,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts/hostedProgram";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import * as Schema from "effect/Schema";

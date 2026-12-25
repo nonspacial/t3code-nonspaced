@@ -1,5 +1,6 @@
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { HostedProgramError } from "@t3tools/contracts/hostedBlender";
 import {
-  HostedProgramError,
   type HostedProgramConfirmation,
   HostedProgramProfile,
   HostedProgramProfileAgentMayNotError,
@@ -18,10 +19,9 @@ import {
   type HostedProgramTested,
   HostedProgramUnknownProfileError,
   hostedProgramBuiltIn,
-  ServerSettingsError,
-  type ThreadId,
   withProfileOverride,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
+import { ServerSettingsError } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,4 @@
-import type { HostedBlenderRequirement } from "@t3tools/contracts";
+import type { HostedBlenderRequirement } from "@t3tools/contracts/hostedBlender";
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";

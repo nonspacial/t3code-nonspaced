@@ -4,13 +4,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { assert, expect, it } from "@effect/vitest";
-import {
-  CommandId,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";

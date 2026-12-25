@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { assert, expect, it } from "@effect/vitest";
-import { type HostedBlenderSetupState } from "@t3tools/contracts";
+import { type HostedBlenderSetupState } from "@t3tools/contracts/hostedBlender";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

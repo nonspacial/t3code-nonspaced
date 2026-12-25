@@ -1,4 +1,4 @@
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import type { HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 
 import { BLENDER_HOOK } from "./blenderHook.ts";
 import { CORE_HOOK, extensionOf, type ProgramHook } from "./controlHook.ts";

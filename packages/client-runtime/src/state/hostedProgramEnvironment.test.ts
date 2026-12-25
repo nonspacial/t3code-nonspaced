@@ -1,5 +1,6 @@
 import { it as effectIt } from "@effect/vitest";
-import type { HostedBlenderThreadState, ServerConfig } from "@t3tools/contracts";
+import type { HostedBlenderThreadState } from "@t3tools/contracts/hostedBlender";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";

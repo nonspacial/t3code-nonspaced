@@ -1,7 +1,7 @@
 import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
 import { refusedStreamRetry } from "@t3tools/client-runtime/hosted-blender/stream";
 import type { HostedBlenderTouchDrag } from "@t3tools/client-runtime/hosted-blender/touch";
-import { HostedBlenderController } from "@t3tools/contracts";
+import { HostedBlenderController } from "@t3tools/contracts/hostedBlender";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

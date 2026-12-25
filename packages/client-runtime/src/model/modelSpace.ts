@@ -10,7 +10,7 @@ import {
   type Camera,
   type Object3D,
 } from "three";
-import type { PreviewAnnotationHit, PreviewAnnotationVector } from "@t3tools/contracts";
+import type { PreviewAnnotationHit, PreviewAnnotationVector } from "@t3tools/contracts/ipc";
 import type { ModelPreviewFormat } from "@t3tools/shared/filePreview";
 import { cleanModelCoordinate } from "@t3tools/shared/modelView";
 

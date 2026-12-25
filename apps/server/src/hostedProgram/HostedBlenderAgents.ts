@@ -1,11 +1,11 @@
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   BLENDER_PROFILE_ID,
   hostedProgramAllowsAgents,
   hostedProgramMcpPath,
   type HostedProgramProfile,
   type HostedProgramProfileId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import type { HostedBlenderMcpLaunch } from "@t3tools/provider-core/server/mcpSession";
 import {
   type BlenderMcpBuild,
@@ -31,7 +31,7 @@ import * as Duration from "effect/Duration";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { ChildProcessSpawner } from "effect/process";
+import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";

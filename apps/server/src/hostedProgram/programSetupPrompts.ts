@@ -1,4 +1,4 @@
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import type { HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 
 import type { OsRelease } from "./setupChecks.ts";
 

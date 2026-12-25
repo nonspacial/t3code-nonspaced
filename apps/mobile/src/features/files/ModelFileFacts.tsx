@@ -1,6 +1,6 @@
 import { blendFactRows } from "@t3tools/client-runtime/model/blend-facts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import type { BlendPreview } from "@t3tools/contracts";
+import type { BlendPreview } from "@t3tools/contracts/blendPreview";
 import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Image, ScrollView, View } from "react-native";

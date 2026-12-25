@@ -2,9 +2,9 @@ import type {
   HostedBlenderMasterState,
   HostedBlenderRole,
   HostedBlenderThreadState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
 import type { RailItem } from "@t3tools/client-runtime/state/hosted-programs";
-import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts/hostedProgram";
 
 import { profileIconOf } from "./ProfileIcon";
 import { Box, type LucideIcon } from "lucide-react";

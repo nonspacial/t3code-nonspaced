@@ -28,20 +28,21 @@ import {
   railTap,
   type RailItem,
 } from "@t3tools/client-runtime/state/hosted-programs";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  BLENDER_PROFILE_ID,
-  EnvironmentId,
   HostedBlenderError,
   type HostedBlenderKeptCopy,
   type HostedBlenderMasterState,
   type HostedBlenderRole,
   type HostedBlenderRunningState,
   type HostedBlenderThreadState,
-  type HostedProgram,
   type HostedProgramState,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedProgram,
   hostedProgramAllowsAgents,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";

@@ -1,4 +1,4 @@
-import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts/hostedProgram";
 import type * as Path from "effect/Path";
 
 /** Where T3 keeps a profile's state: records, recovery copies, launches. */

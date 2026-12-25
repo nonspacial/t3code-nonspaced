@@ -1,5 +1,5 @@
 import { railTap } from "@t3tools/client-runtime/state/hosted-programs";
-import type { HostedBlenderRole } from "@t3tools/contracts";
+import type { HostedBlenderRole } from "@t3tools/contracts/hostedBlender";
 import { BotIcon, ChevronRightIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useId, useState } from "react";

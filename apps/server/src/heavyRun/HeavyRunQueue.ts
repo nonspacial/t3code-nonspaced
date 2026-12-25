@@ -1,4 +1,4 @@
-import type { HeavyRun, HeavyRunProgram, HeavyRunQueueStatus } from "@t3tools/contracts";
+import type { HeavyRun, HeavyRunProgram, HeavyRunQueueStatus } from "@t3tools/contracts/heavyRun";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

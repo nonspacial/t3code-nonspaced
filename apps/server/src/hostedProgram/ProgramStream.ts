@@ -1,21 +1,24 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
+import { AuthOrchestrationReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationReadScope,
-  BLENDER_PROFILE_ID,
-  AuthTerminalOperateScope,
   HOSTED_BLENDER_STREAM_FULL_CLOSE_CODE,
   HOSTED_BLENDER_STREAM_PATH,
   HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE,
-  HOSTED_PROGRAM_STREAM_PATH,
   HostedBlenderStreamClientMessage,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
+  HOSTED_PROGRAM_STREAM_PATH,
   HostedProgramProfileId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Socket from "effect/socket/Socket";
 
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";

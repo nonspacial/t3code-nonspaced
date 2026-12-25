@@ -2,11 +2,11 @@ import type {
   HostedBlenderRole,
   HostedBlenderStreamServerMessage,
   HostedBlenderViewerMessage,
-  HostedProgramProfileId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
+import type { HostedProgramProfileId } from "@t3tools/contracts/hostedProgram";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import { constUndefined } from "effect/Function";
+import * as Function from "effect/Function";
 import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 
@@ -117,7 +117,7 @@ export const makeViewers = (host: ViewersHost) => {
     );
   // Refusals (control changed, Blender gone) mean the input no longer applies.
   const settle = (work: Promise<unknown>) =>
-    Effect.promise(() => work.then(constUndefined, constUndefined));
+    Effect.promise(() => work.then(Function.constUndefined, Function.constUndefined));
 
   /** The viewer that most recently opened or showed its pane, among those that `match`. */
   const latestShown = (instance: Instance, match: (viewer: ViewerEntry) => boolean) => {

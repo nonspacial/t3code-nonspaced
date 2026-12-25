@@ -1,4 +1,4 @@
-import type { RunId } from "@t3tools/contracts";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import { mSource, msg } from "gt-react";
 import { BoxIcon } from "lucide-react";
 

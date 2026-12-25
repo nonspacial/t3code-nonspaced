@@ -2,7 +2,7 @@ import {
   BLEND_LARGE_FILE_BYTES,
   type BlendConversionInput,
   type BlendConversionStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/blendPreview";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

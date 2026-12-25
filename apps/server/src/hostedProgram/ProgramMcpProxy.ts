@@ -1,9 +1,9 @@
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   BLENDER_PROFILE_ID,
   type HostedProgramProfile,
   type HostedProgramProfileId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { HostedBlenderMcpLaunch } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -24,7 +24,7 @@ import * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import type { ChildProcessSpawner } from "effect/process";
+import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { BLENDER_MCP_READ_ONLY_TOOLS } from "../provider/hostedBlenderMcp.ts";

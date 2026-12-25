@@ -3,10 +3,10 @@ import {
   hostedProgramAllowsAgents,
   type HostedProgramProfile,
   type HostedProgramProfileId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import type { ProgramMcpRegistration } from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

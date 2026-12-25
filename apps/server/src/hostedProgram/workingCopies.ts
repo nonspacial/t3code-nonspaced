@@ -1,11 +1,11 @@
 import * as NodeModule from "node:module";
 
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   BLENDER_PROFILE_ID,
   type HostedProgramProfile,
   HostedProgramProfileId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

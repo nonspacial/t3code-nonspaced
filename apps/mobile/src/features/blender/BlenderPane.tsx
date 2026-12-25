@@ -12,19 +12,17 @@ import {
 } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { unreachableRetryDelay } from "@t3tools/client-runtime/hosted-blender/stream";
 import { streamAccessState } from "@t3tools/client-runtime/state/hosted-programs";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  BLENDER_PROFILE_ID,
-  type EnvironmentId,
-  AuthOrchestrationReadScope,
   type HostedBlenderHeldBehind,
   type HostedBlenderKeptCopy,
   type HostedBlenderRunningState,
   type HostedBlenderThreadState,
-  type HostedProgram,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID, type HostedProgram } from "@t3tools/contracts/hostedProgram";
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, part, plural, useGT, useMessages } from "gt-react-native";
 import {
   type ReactNode,

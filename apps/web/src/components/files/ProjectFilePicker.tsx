@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { PROJECT_SEARCH_ENTRIES_MAX_LIMIT } from "@t3tools/contracts";
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+import { PROJECT_SEARCH_ENTRIES_MAX_LIMIT } from "@t3tools/contracts/project";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -24,7 +25,7 @@ import {
 import { useProjectFilePickerQuery } from "./projectFilesQueryState";
 import { useServerConfigs } from "~/state/entities";
 import { requestProgramOpen } from "../programs/paletteOpen";
-import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts/hostedProgram";
 import type { ProgramToOpen } from "../programs/useOpenInProgram";
 
 interface ProjectFilePickerProps {
@@ -221,7 +222,7 @@ function OpenProjectFilePicker(
         theme={resolvedTheme}
       />
     ),
-    run: async () => openIn(match.path),
+    run: async () => openIn(projectPanelPath(match.path)),
   }));
   const items = workspaceItem === null ? matchItems : [workspaceItem, ...matchItems];
 

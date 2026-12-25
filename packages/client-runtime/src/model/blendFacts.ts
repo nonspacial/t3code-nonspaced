@@ -1,4 +1,4 @@
-import type { BlendPreview } from "@t3tools/contracts";
+import type { BlendPreview } from "@t3tools/contracts/blendPreview";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

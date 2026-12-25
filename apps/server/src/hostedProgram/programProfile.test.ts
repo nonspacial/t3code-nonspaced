@@ -1,4 +1,4 @@
-import { HostedProgramProfile } from "@t3tools/contracts";
+import { HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

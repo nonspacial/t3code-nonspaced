@@ -1,17 +1,17 @@
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  BLENDER_PROFILE_ID,
-  CommandId,
   type HostedBlenderInstallResult,
   type HostedBlenderSetupError,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
   type HostedProgramCreateWithAgentInput,
   type HostedProgramProfileId,
   HostedProgramSetupError,
   type HostedProgramSetupThread,
   HostedProgramUnknownProfileError,
   hostedProgramAllowsAgents,
-  MessageId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

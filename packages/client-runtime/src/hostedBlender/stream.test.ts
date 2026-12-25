@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- drives the browser transport under fake timers and a moved system clock.
-import { HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE } from "@t3tools/contracts";
+import { HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE } from "@t3tools/contracts/hostedBlender";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { ViewerFlow } from "../../../../apps/server/src/hostedProgram/ViewerFlow.ts";

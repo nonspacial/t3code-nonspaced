@@ -2,11 +2,8 @@
 // removes a held copy's folder only while empty, which FileSystem's recursive remove can't.
 import * as NodeCrypto from "node:crypto";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  BLENDER_PROFILE_ID,
-  type HostedProgram as HostedProgramInfo,
-  HostedProgramHookMessage,
-  type HostedProgramProfileId,
   type HostedProgramState,
   HostedProgramError,
   type HostedBlenderDismissInput,
@@ -26,19 +23,24 @@ import {
   HostedBlenderSetViewInput,
   HostedBlenderRole,
   type HostedBlenderStreamServerMessage,
-  type ServerSettingsError,
   type HostedBlenderViewerMessage,
   type HostedBlenderThreadState,
-  ThreadId,
   HostedBlenderViewCapture,
-  type HostedProgramCopyBackInput,
-  type HostedProgramInputAction,
-  type HostedProgramCopyBackResult,
   type HostedProgramCopyTarget,
+  NOT_PROGRAM_FILE,
+} from "@t3tools/contracts/hostedBlender";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedProgram as HostedProgramInfo,
+  HostedProgramHookMessage,
+  type HostedProgramProfileId,
+  type HostedProgramCopyBackInput,
+  type HostedProgramCopyBackResult,
   type HostedProgramProfile,
   namesUnwrittenPlugin,
-  NOT_PROGRAM_FILE,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
+import { type HostedProgramInputAction } from "@t3tools/contracts/hostedProgramMcp";
+import { type ServerSettingsError } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NetService from "@t3tools/shared/Net";
@@ -53,7 +55,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -62,7 +64,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { readFileRevision } from "../assets/MediaFile.ts";
 import * as BlendFileWatcher from "../blend/BlendFileWatcher.ts";
@@ -1395,7 +1398,7 @@ const make = Effect.gen(function* () {
   // Runs inside keepRecord's span.
   const writeAtomically = Effect.fnUntraced(function* (
     target: string,
-    write: (to: string) => Effect.Effect<void, PlatformError>,
+    write: (to: string) => Effect.Effect<void, PlatformError.PlatformError>,
   ) {
     const partial = `${target}.partial`;
     yield* write(partial);

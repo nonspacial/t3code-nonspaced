@@ -1,18 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
+import { CommandId, MessageId, ProviderTurnId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   type HostedProgramProfile,
   type HostedProgramProfileDraft,
   type HostedProgramProfileRevision,
-  MessageId,
-  type OrchestrationV2DomainEvent,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderTurnId,
+} from "@t3tools/contracts/hostedProgram";
+import { type OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
   type ServerSettings as ServerSettingsValue,
   type ServerSettingsPatch,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";

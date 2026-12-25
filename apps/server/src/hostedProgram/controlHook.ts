@@ -1,18 +1,20 @@
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type HostedProgramError,
   HostedBlenderFindHitsInput,
   HostedBlenderReloadBlocker,
   HostedBlenderSetViewInput,
   HostedBlenderViewProjection,
+} from "@t3tools/contracts/hostedBlender";
+import {
   type HostedProgramHookMessage,
   type HostedProgramProfile,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
 import type * as NetService from "@t3tools/shared/Net";
 import * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import type { DesktopBlenderProbe } from "./DesktopBlender.ts";
@@ -140,7 +142,10 @@ export interface HookExtension {
       readonly program: string;
       readonly size: { readonly width: number; readonly height: number };
     },
-  ) => Effect.Effect<HookLaunch, PlatformError | NetService.NetError | HostedBlenderPortError>;
+  ) => Effect.Effect<
+    HookLaunch,
+    PlatformError.PlatformError | NetService.NetError | HostedBlenderPortError
+  >;
   /** The hook said hello on a new control connection. */
   readonly connected: (instance: Instance) => Effect.Effect<void>;
   /** The hook reported `state`, before the service takes the core part of it. */

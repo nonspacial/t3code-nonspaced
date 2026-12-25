@@ -1,4 +1,4 @@
-import { FREECAD_PROFILE_ID, type HostedProgramProfile } from "@t3tools/contracts";
+import { FREECAD_PROFILE_ID, type HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 
 /**
  * FreeCAD, opened directly on its file, with no hook: unsaved comes from its title, and a save

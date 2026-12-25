@@ -3,9 +3,9 @@ import type { StaticScreenProps } from "@react-navigation/native";
 import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { launchText, profileInstalled } from "@t3tools/client-runtime/state/hosted-programs";
 import { formatBytes } from "@t3tools/shared/formatBytes";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   BLENDER_PROFILE_ID,
-  EnvironmentId,
   FREECAD_PROFILE_ID,
   HostedProgramProfileDraft,
   HostedProgramProfileOverride,
@@ -15,9 +15,9 @@ import {
   hostedProgramBuiltIn,
   hostedProgramListingConfirmed,
   hostedProgramMcpServers,
-  type ServerSettingsPatch,
   TOUCHDESIGNER_PROFILE_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedProgram";
+import { type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";

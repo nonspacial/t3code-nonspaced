@@ -1,4 +1,4 @@
-import type { PreviewAnnotationHit } from "@t3tools/contracts";
+import type { PreviewAnnotationHit } from "@t3tools/contracts/ipc";
 import { modelViewFromHref } from "@t3tools/shared/modelView";
 import { describe, expect, it, vi } from "vite-plus/test";
 

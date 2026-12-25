@@ -1,4 +1,7 @@
-import { type HostedProgramProfile, TOUCHDESIGNER_PROFILE_ID } from "@t3tools/contracts";
+import {
+  type HostedProgramProfile,
+  TOUCHDESIGNER_PROFILE_ID,
+} from "@t3tools/contracts/hostedProgram";
 
 /**
  * TouchDesigner under Wine, through the TouchDesigner-Linux launcher, which picks the Wine runner

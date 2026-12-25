@@ -1,16 +1,13 @@
-import {
-  BLENDER_PROFILE_ID,
-  type HostedBlenderRole,
-  type HostedProgramProfile,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type HostedBlenderRole } from "@t3tools/contracts/hostedBlender";
+import { BLENDER_PROFILE_ID, type HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 
@@ -93,7 +90,7 @@ export interface SalvageHost {
   readonly applyCleanup: (
     run: EndedRun,
     cleanup: ReturnType<typeof cleanupOf>,
-  ) => Effect.Effect<void, PlatformError>;
+  ) => Effect.Effect<void, PlatformError.PlatformError>;
   /** The one rule for a run's own temp folder, as a live run's end applies it. */
   readonly settleProgramTemp: (
     run: {
@@ -104,7 +101,7 @@ export interface SalvageHost {
     },
     folder: string,
     left: "nothing" | { readonly kind: "closed" | "crashed"; readonly clean: Unsaved },
-  ) => Effect.Effect<boolean, PlatformError>;
+  ) => Effect.Effect<boolean, PlatformError.PlatformError>;
   /** Keeps work a launch staged before reloading or restoring over it. */
   readonly keepStagedLeft: (input: {
     readonly owner: ThreadId;
@@ -112,7 +109,7 @@ export interface SalvageHost {
     readonly workspaceRoot: string;
     readonly tmpDir: string;
     readonly staging: Staging;
-  }) => Effect.Effect<void, PlatformError>;
+  }) => Effect.Effect<void, PlatformError.PlatformError>;
   readonly publishNow: () => Effect.Effect<void>;
   /** Asks for another pass over the working copies. */
   readonly sweepRequests: Queue.Queue<void>;
@@ -250,7 +247,7 @@ export const makeSalvage = Effect.fn("ProgramSalvage.make")(function* (host: Sal
   const salvage = Effect.fn("HostedProgram.salvage")(
     function* (launchDir: string) {
       // A record or folder that can't be read fails the salvage, so the launch stays.
-      const notFound = (error: PlatformError) => error.reason._tag === "NotFound";
+      const notFound = (error: PlatformError.PlatformError) => error.reason._tag === "NotFound";
       const listed = (dir: string) =>
         fileSystem
           .readDirectory(dir)

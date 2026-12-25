@@ -1,8 +1,8 @@
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   HostedBlenderMasterState,
   HostedBlenderThreadState,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedBlender";
 import type { ModelView } from "@t3tools/shared/modelView";
 
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";

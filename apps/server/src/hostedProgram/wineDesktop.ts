@@ -1,4 +1,4 @@
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import type { HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 
 // Every Wine program in a prefix shares one wineserver and, by default, one desktop, bound to the
 // X display of the first. Each hosted program has a display of its own, so a second program in

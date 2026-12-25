@@ -1,4 +1,4 @@
-import type { PreviewAnnotationVector } from "@t3tools/contracts";
+import type { PreviewAnnotationVector } from "@t3tools/contracts/ipc";
 
 /**
  * A 3D preview's camera position and orbit target, in the file's own coordinates. File links carry

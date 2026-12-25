@@ -1,4 +1,5 @@
-import { type HostedProgramProfile, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 import { describe, expect, it } from "vite-plus/test";
 
 import { installOffer, validateHostedProgramsSearch } from "./hostedProgramSetup.logic";
