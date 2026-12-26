@@ -526,6 +526,7 @@ describe("GpuMemory", () => {
             driver: "amdgpu",
             source: "drmFdinfo",
             integrated: true,
+            reserved: { totalBytes: 512 * MiB, usedBytes: 300 * MiB },
             note: "integratedByVramSize",
           },
         ]);
@@ -533,6 +534,198 @@ describe("GpuMemory", () => {
         expect(yield* gpus.processes([300])).toBeUndefined();
       }),
     ),
+  );
+
+  it.effect(
+    "tells an APU from an AMD graphics card by the files amdgpu publishes, without reading them",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const fake = yield* machine();
+          const sizes = (vram: number, vramUsed: number, gtt: number, gttUsed: number) => ({
+            mem_info_vram_total: `${vram}\n`,
+            mem_info_vram_used: `${vramUsed}\n`,
+            mem_info_gtt_total: `${gtt}\n`,
+            mem_info_gtt_used: `${gttUsed}\n`,
+          });
+          // Kernel 7.0+ gives an APU a `uma` folder; older ones hide `mem_busy_percent` on it.
+          yield* fake.card("card0", "0000:c5:00.0", "amdgpu", {
+            ...sizes(4 * GiB, 1 * GiB, 14 * GiB, 2 * GiB),
+            device: "0x1586\n",
+            "uma/carveout": "0\n",
+            gpu_busy_percent: "3\n",
+          });
+          yield* fake.card("card1", "0000:c6:00.0", "amdgpu", {
+            ...sizes(96 * GiB, 10 * GiB, 16 * GiB, 0),
+            device: "0x1586\n",
+            gpu_busy_percent: "3\n",
+          });
+          // Graphics cards publish both, whatever their size.
+          for (const [card, pdev, vram] of [
+            ["card2", "0000:03:00.0", 4 * GiB],
+            ["card3", "0000:04:00.0", 96 * GiB],
+          ] as const) {
+            yield* fake.card(card, pdev, "amdgpu", {
+              ...sizes(vram, 1 * GiB, 16 * GiB, 0),
+              gpu_busy_percent: "3\n",
+              mem_busy_percent: "1\n",
+            });
+          }
+          // Vega 10 hides `mem_busy_percent` as an APU does.
+          yield* fake.card("card4", "0000:05:00.0", "amdgpu", {
+            ...sizes(8 * GiB, 1 * GiB, 16 * GiB, 0),
+            device: "0x687f\n",
+            gpu_busy_percent: "3\n",
+          });
+          const fs = yield* FileSystem.FileSystem;
+          const reads: Array<string> = [];
+          const gpus = yield* fake.gpus().pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              readFileString: (file, encoding) => {
+                reads.push(file);
+                return fs.readFileString(file, encoding);
+              },
+            }),
+          );
+          const amd = { driver: "amdgpu", source: "drmFdinfo" } as const;
+          expect(yield* gpus.cards).toEqual([
+            {
+              ...amd,
+              name: "AMD GPU (card0)",
+              integrated: true,
+              reserved: { totalBytes: 4 * GiB, usedBytes: 1 * GiB },
+              borrowable: { totalBytes: 14 * GiB, usedBytes: 2 * GiB },
+            },
+            {
+              ...amd,
+              name: "AMD GPU (card1)",
+              integrated: true,
+              reserved: { totalBytes: 96 * GiB, usedBytes: 10 * GiB },
+              borrowable: { totalBytes: 16 * GiB, usedBytes: 0 },
+            },
+            {
+              ...amd,
+              name: "AMD GPU (card2)",
+              integrated: false,
+              totalBytes: 4 * GiB,
+              usedBytes: 1 * GiB,
+            },
+            {
+              ...amd,
+              name: "AMD GPU (card3)",
+              integrated: false,
+              totalBytes: 96 * GiB,
+              usedBytes: 1 * GiB,
+            },
+            {
+              ...amd,
+              name: "AMD GPU (card4)",
+              integrated: false,
+              totalBytes: 8 * GiB,
+              usedBytes: 1 * GiB,
+            },
+          ]);
+          // Reading a busy file wakes a sleeping card; only whether it exists is asked.
+          expect(reads.filter((file) => file.endsWith("busy_percent"))).toEqual([]);
+          // An APU beside a graphics card: the card's check stands.
+          expect(yield* gpus.unified).toBeUndefined();
+        }),
+      ),
+  );
+
+  it.effect("says a machine is unified only when every GPU on it is integrated", () =>
+    run(
+      Effect.gen(function* () {
+        const apu = yield* machine();
+        yield* apu.card("card0", "0000:c5:00.0", "amdgpu", {
+          mem_info_vram_total: `${4 * GiB}\n`,
+          mem_info_vram_used: `${1 * GiB}\n`,
+          mem_info_gtt_total: `${14 * GiB}\n`,
+          mem_info_gtt_used: `${2 * GiB}\n`,
+          device: "0x15bf\n",
+          gpu_busy_percent: "3\n",
+        });
+        expect(yield* (yield* apu.gpus()).unified).toEqual([
+          {
+            reserved: { totalBytes: 4 * GiB, usedBytes: 1 * GiB },
+            borrowable: { totalBytes: 14 * GiB, usedBytes: 2 * GiB },
+          },
+        ]);
+        const intel = yield* machine();
+        yield* intel.card("card0", "0000:00:02.0", "i915");
+        expect(yield* (yield* intel.gpus()).unified).toEqual([]);
+        // A GPU T3 can't classify counts as a card.
+        const unknown = yield* machine();
+        yield* unknown.card("card0", "0000:00:02.0", "i915");
+        yield* unknown.card("card1", "0000:01:00.0", "nouveau");
+        expect(yield* (yield* unknown.gpus()).unified).toBeUndefined();
+        const none = yield* machine();
+        yield* none.virtualCard("card0");
+        expect(yield* (yield* none.gpus()).unified).toBeUndefined();
+      }),
+    ),
+  );
+
+  it.effect(
+    "settles an NVIDIA GPU with no total and no use as integrated once nvidia-smi answers",
+    () =>
+      run(
+        Effect.gen(function* () {
+          let answer: string | undefined;
+          const fake = yield* machine({
+            nvidiaSmi: (args) => (args.includes(CARDS) ? answer : undefined),
+          });
+          yield* fake.nvidiaDriver;
+          yield* fake.card("card0", "000f:01:00.0", "nvidia");
+          const gpus = yield* fake.gpus();
+          const failed = {
+            name: "NVIDIA GPU (card0)",
+            driver: "nvidia",
+            unreadable: "nvidiaSmiFailed",
+          } as const;
+          // A failed or empty nvidia-smi can't be read, and settles nothing.
+          expect(yield* gpus.cards).toEqual([{ ...failed, integrated: false }]);
+          expect(yield* gpus.unified).toBeUndefined();
+          answer = "";
+          expect(yield* gpus.cards).toEqual([{ ...failed, integrated: false }]);
+          expect(yield* gpus.unified).toBeUndefined();
+          // A DGX Spark.
+          answer = "NVIDIA GB10, [N/A], [N/A]\n";
+          expect(yield* gpus.cards).toEqual([
+            { name: "NVIDIA GB10", driver: "nvidia", source: "nvidiaSmi", integrated: true },
+          ]);
+          expect(yield* gpus.unified).toEqual([]);
+          // A later failure doesn't make it a card.
+          answer = undefined;
+          expect(yield* gpus.unified).toEqual([]);
+          expect(yield* gpus.cards).toEqual([{ ...failed, integrated: true }]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "says a machine with an NVIDIA card isn't unified without asking nvidia-smi again or waking it",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const fake = yield* machine({
+            nvidiaSmi: (args) =>
+              args.includes(CARDS) ? "NVIDIA GeForce RTX 4090, 24564, 6614\n" : undefined,
+          });
+          yield* fake.nvidiaDriver;
+          yield* fake.card("card0", "0000:01:00.0", "nvidia");
+          const gpus = yield* fake.gpus();
+          yield* fake.asleep("0000:01:00.0");
+          // Asleep and never read: unknown, so a card, and left asleep.
+          expect(yield* gpus.unified).toBeUndefined();
+          expect(fake.smiCalls).toEqual([]);
+          yield* gpus.cards;
+          expect(yield* gpus.unified).toBeUndefined();
+          expect(yield* gpus.unified).toBeUndefined();
+          expect(fake.smiCalls).toHaveLength(1);
+        }),
+      ),
   );
 
   it.effect("reads a discrete Intel xe card's VRAM size, saying its use isn't reported", () =>

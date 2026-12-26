@@ -895,6 +895,13 @@ export const HostedProgramGpuUnreadable = Schema.Literals([
 ]);
 export type HostedProgramGpuUnreadable = typeof HostedProgramGpuUnreadable.Type;
 
+/** Memory an integrated GPU draws on: its size, and its use where the driver says. */
+export const HostedProgramGpuMemoryPart = Schema.Struct({
+  totalBytes: NonNegativeInt,
+  usedBytes: Schema.optionalKey(NonNegativeInt),
+});
+export type HostedProgramGpuMemoryPart = typeof HostedProgramGpuMemoryPart.Type;
+
 /** A GPU on the server, as memory budgets see it. */
 export const HostedProgramGpu = Schema.Struct({
   name: Schema.String,
@@ -907,9 +914,13 @@ export const HostedProgramGpu = Schema.Struct({
   totalBytes: Schema.optionalKey(NonNegativeInt),
   usedBytes: Schema.optionalKey(NonNegativeInt),
   unreadable: Schema.optionalKey(HostedProgramGpuUnreadable),
+  /** An integrated GPU's system memory reserved for it at boot, where the driver says. */
+  reserved: Schema.optionalKey(HostedProgramGpuMemoryPart),
+  /** The most system memory an integrated GPU's driver lets it borrow, where it says. */
+  borrowable: Schema.optionalKey(HostedProgramGpuMemoryPart),
   /**
-   * `integratedByVramSize`: amdgpu doesn't tell an unprivileged reader it is an APU, so an AMD
-   * GPU with under 2 GB of dedicated memory counts as integrated, and one given more as a card.
+   * `integratedByVramSize`: this amdgpu doesn't say whether the GPU is an APU, so with under 2 GB
+   * of dedicated memory it counts as integrated, and given more as a card.
    */
   note: Schema.optionalKey(Schema.Literal("integratedByVramSize")),
 });

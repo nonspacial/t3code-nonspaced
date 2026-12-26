@@ -67,6 +67,8 @@ class FakeGpus {
         }),
       cards: Effect.sync(() => this.cards),
       load: Effect.die("not used"),
+      // A machine with a graphics card.
+      unified: Effect.undefined,
     });
   }
 }
