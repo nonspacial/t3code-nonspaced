@@ -47,7 +47,7 @@ Open a program from:
 - a `.blend` in the file tree or a file link: choose **Open in hosted Blender** above its preview;
 - your agent: ask it to "open TouchDesigner in the hosted pane", or to change a file in a program.
 
-If the computer is short of memory or GPU memory, T3 Code names what is holding it and asks **Open anyway?**. An agent's open waits its turn instead. See [Heavy runs](./heavy-runs.md#hosted-programs-hold-memory-too).
+If the computer is short of memory or GPU memory, T3 Code names what is holding it and asks **Open anyway?**. An agent's open waits its turn instead. See [Heavy runs](./heavy-runs.md#hosted-programs-hold-memory-too). On a computer whose GPU shares its memory, a program's RAM and GPU memory [count together](./heavy-runs.md#when-the-gpu-shares-the-computers-memory).
 
 Only files and folders inside the thread's project or worktree can be opened. A folder program works on the real folder, and one with no project starts empty, so you save wherever you like.
 

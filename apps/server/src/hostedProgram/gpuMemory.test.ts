@@ -507,7 +507,7 @@ describe("GpuMemory", () => {
     run(
       Effect.gen(function* () {
         const fake = yield* machine();
-        // Intel's integrated GPU always sits at 00:02.0; an AMD APU has only a small carve-out.
+        // Intel's integrated GPU always sits at 00:02.0; this AMD one says only its size.
         yield* fake.card("card0", "0000:00:02.0", "i915");
         yield* fake.card("card1", "0000:c5:00.0", "amdgpu", {
           mem_info_vram_total: `${512 * MiB}\n`,
