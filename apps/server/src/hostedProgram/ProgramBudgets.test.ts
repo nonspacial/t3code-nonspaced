@@ -27,12 +27,15 @@ const GiB = 1024 ** 3;
 class FakeHost {
   available = 100 * GiB;
   readonly dead = new Set<number>();
+  /** Its GPUs on a unified machine; none beside a graphics card. */
+  unifiedGpus: Effect.Success<HeavyRunHost.HeavyRunHost["Service"]["unifiedGpus"]>;
   service(): HeavyRunHost.HeavyRunHost["Service"] {
     return HeavyRunHost.HeavyRunHost.of({
       scopes: true,
       insideHeavyRun: false,
       totalMemory: 125 * GiB,
       availableMemory: Effect.sync(() => this.available),
+      unifiedGpus: Effect.sync(() => this.unifiedGpus),
       self: { pid: 1001, startTime: "boot" },
       isAlive: (process) => Effect.sync(() => !this.dead.has(process.pid)),
       isStopped: () => Effect.succeed(false),
@@ -471,6 +474,67 @@ describe("ProgramBudgets", () => {
         );
       }),
     ),
+  );
+
+  it.effect(
+    "on a unified machine, needs an unmeasured program's RAM and GPU memory together, and names holders by both",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const { budgets, queue, host, gpus } = yield* setup();
+          gpus.cards = [{ name: "AMD GPU (card0)", driver: "amdgpu", integrated: true }];
+          host.unifiedGpus = [{ borrowable: { totalBytes: 60 * GiB, usedBytes: 2 * GiB } }];
+          const open = (id: string) => ({
+            id,
+            profile: TOUCHDESIGNER,
+            file: null,
+            program: "TouchDesigner",
+            holder: "thread-1",
+          });
+          const read = yield* queue.holdProgram({
+            id: "read",
+            holder: "thread-9",
+            program: "Blender (city.blend)",
+            profile: "blender",
+            budgetBytes: 4 * GiB,
+            gpuBudgetBytes: 3 * GiB,
+          });
+          yield* read.report({ usedBytes: 30 * GiB, gpuUsedBytes: 2 * GiB });
+          // It needs 3 GB and 800 MB: 23.5 less the 20 floor has room for the RAM alone.
+          host.available = 23.5 * GiB;
+          expect(yield* budgets.reserve(open("a"))).toEqual({
+            short: "memory",
+            holders: [
+              {
+                kind: "program",
+                name: "Blender (city.blend)",
+                holder: "thread-9",
+                bytes: 32 * GiB,
+                gpuBytes: 2 * GiB,
+              },
+            ],
+          });
+          host.available = 24 * GiB;
+          expect(yield* budgets.reserve(open("b"))).toBeUndefined();
+
+          // The one just reserved is held to its 3 GB and 800 MB until it is read.
+          const said = yield* Queue.unbounded<string>();
+          const say = (text: string) => Queue.offer(said, text).pipe(Effect.asVoid);
+          yield* budgets.admit(open("c"), say).pipe(Effect.scoped, Effect.forkScoped);
+          expect(yield* Queue.take(said)).toBe(
+            "waiting for memory: thread-9 (Blender (city.blend)) holds 32.0 GB; thread-1 (TouchDesigner) holds 3.8 GB",
+          );
+
+          // 90% of 60 is 54, all but taken, with RAM to spare: only the GPU's holders are named.
+          yield* budgets.cancel("c");
+          host.available = 100 * GiB;
+          host.unifiedGpus = [{ borrowable: { totalBytes: 60 * GiB, usedBytes: 54 * GiB } }];
+          yield* budgets.admit(open("d"), say).pipe(Effect.scoped, Effect.forkScoped);
+          expect(yield* Queue.take(said)).toBe(
+            "waiting for GPU memory: thread-9 (Blender (city.blend)) holds 2.0 GB of GPU memory",
+          );
+        }),
+      ),
   );
 
   it.effect("reports each GPU's source and every profile's budget for Settings", () =>

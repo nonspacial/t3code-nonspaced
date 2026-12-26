@@ -80,6 +80,8 @@ export class HeavyRunHost extends Context.Service<
     readonly insideHeavyRun: boolean;
     readonly totalMemory: number;
     readonly availableMemory: Effect.Effect<number>;
+    /** On a unified machine, its GPUs' reserved and borrowable memory now; nothing on any other. */
+    readonly unifiedGpus: GpuMemory.GpuMemory["Service"]["unified"];
     readonly self: ProcessRef;
     readonly isAlive: (process: ProcessRef) => Effect.Effect<boolean>;
     /** Stopped by a signal or a tracer, such as a shell's Ctrl-Z: alive, but not going on. */
@@ -569,6 +571,7 @@ const make = Effect.gen(function* () {
     insideHeavyRun: ownGroup.includes(`/${slice}/`),
     totalMemory: NodeOS.totalmem(),
     availableMemory,
+    unifiedGpus: gpus.unified,
     self: {
       pid: globalThis.process.pid,
       startTime: (yield* readStartTime(globalThis.process.pid)) ?? "",

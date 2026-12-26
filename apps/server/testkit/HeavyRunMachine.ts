@@ -85,6 +85,7 @@ export class HeavyRunMachine {
       availableMemory: Effect.suspend(() =>
         machine.memoryGate === undefined ? Effect.void : Deferred.await(machine.memoryGate),
       ).pipe(Effect.map(() => machine.available)),
+      unifiedGpus: Effect.undefined,
       self: { pid, startTime: "boot" },
       isAlive: (process) => Effect.sync(() => !machine.dead.has(process.pid)),
       isStopped: () => Effect.succeed(false),

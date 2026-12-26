@@ -106,6 +106,7 @@ export type HeavyRunProgress =
        * program's open has the memory but its GPU hasn't, as `detail` says.
        */
       readonly reason: "memory" | "aging" | "gpuMemory";
+      /** On a unified machine, with what an open's GPU need takes of RAM. */
       readonly budgetBytes: number;
       /** Free memory above the floor, less what runs and programs not read yet are budgeted. */
       readonly spareBytes: number;
@@ -113,6 +114,8 @@ export type HeavyRunProgress =
       readonly holders: ReadonlyArray<HeavyRun>;
       /** Hosted programs, which hold memory too and are never stopped for it. */
       readonly programs: ReadonlyArray<HeavyRunProgram>;
+      /** A unified machine: what a program holds of the GPU is RAM too. */
+      readonly unified?: boolean | undefined;
       readonly ahead: HeavyRun | undefined;
       readonly detail?: string | undefined;
     }
@@ -199,6 +202,8 @@ export type ProgramReservation =
       readonly short: "memory" | "gpuMemory";
       readonly holders: ReadonlyArray<HeavyRun>;
       readonly programs: ReadonlyArray<HeavyRunProgram>;
+      /** As on a waiting open. */
+      readonly unified: boolean;
     };
 
 /** A running hosted program's place in the queue, which heavy runs wait for. */
@@ -369,8 +374,40 @@ const MAY_START_TIMEOUT = "T3 could not recheck whether this run may start.";
 const BRIEF_HOLDERS = 3;
 const BRIEF_NAME_LENGTH = 60;
 
-/** 5% of the machine's memory, about 6 GB on a 125 GB machine. */
-const defaultFloorBytes = (totalBytes: number) => Math.round(totalBytes * 0.05);
+/** Opening waits or asks once a card, or what a GPU may borrow, would pass this share of it. */
+export const GPU_SHARE = 0.9;
+
+type UnifiedGpus = Effect.Success<HeavyRunHost.HeavyRunHost["Service"]["unifiedGpus"]>;
+
+/** 5% of the machine's memory; 10% where the desktop draws from the same pool as the GPU. */
+const defaultFloorBytes = (totalBytes: number, unified: UnifiedGpus) =>
+  Math.round(totalBytes * (unified === undefined ? 0.05 : 0.1));
+
+/** The most room below 90% of one of `parts`; nothing where no size and use are known. */
+const roomiest = (
+  parts: ReadonlyArray<NonNullable<UnifiedGpus>[number]["reserved" | "borrowable"]>,
+) => {
+  const rooms = parts.flatMap((part) =>
+    part?.usedBytes === undefined
+      ? []
+      : [Math.max(0, Math.floor(part.totalBytes * GPU_SHARE) - part.usedBytes)],
+  );
+  return rooms.length === 0 ? undefined : Math.max(...rooms);
+};
+
+/**
+ * A unified machine's room for GPU memory: in reservations, and in RAM the driver lets it borrow.
+ * A driver prefers a reservation only when it is at least as large as what it may borrow.
+ */
+const unifiedRoom = (gpus: NonNullable<UnifiedGpus>) => ({
+  reserved:
+    roomiest(
+      gpus
+        .filter((gpu) => (gpu.reserved?.totalBytes ?? 0) >= (gpu.borrowable?.totalBytes ?? 0))
+        .map((gpu) => gpu.reserved),
+    ) ?? 0,
+  borrowable: roomiest(gpus.map((gpu) => gpu.borrowable)),
+});
 
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 
@@ -547,9 +584,16 @@ export function describeWaiting(
       : event.reason === "gpuMemory" && event.detail !== undefined
         ? event.detail
         : `needs ${formatSize(event.budgetBytes)}, and ${formatSize(event.spareBytes)} is spare above the ${formatSize(event.floorBytes)} floor`;
+  const programs =
+    event.unified === true
+      ? event.programs.map((program) => ({
+          ...program,
+          budgetBytes: program.budgetBytes + (program.gpuBudgetBytes ?? 0),
+        }))
+      : event.programs;
   return `Waiting: ${why}. Holding the memory: ${describeHolders(event.holders, nowMs, {
     ...options,
-    programs: event.programs,
+    programs,
   })}.`;
 }
 
@@ -580,6 +624,7 @@ interface RunFacts {
 
 interface Facts {
   readonly available: number;
+  readonly unified: UnifiedGpus;
   readonly byId: ReadonlyMap<string, RunFacts>;
   /** Hosted programs read, and those whose process, or server before it is known, still lives. */
   readonly seenPrograms: ReadonlySet<string>;
@@ -597,7 +642,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const { stateDir } = settings;
-  const floor = settings.floorBytes ?? defaultFloorBytes(host.totalMemory);
+  const floorOf = (unified: UnifiedGpus) =>
+    settings.floorBytes ?? defaultFloorBytes(host.totalMemory, unified);
   const unmeasured = settings.unmeasuredBytes ?? Math.round(host.totalMemory / 2);
   const agingMs = Duration.toMillis(Duration.fromInputUnsafe(settings.agingLimit ?? AGING_LIMIT));
   const stateError = (cause: unknown) => new HeavyRunStateError({ stateDir, cause });
@@ -691,7 +737,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   // A run that appears after this read counts as alive and unread, at its whole budget.
   const observe = Effect.fn("HeavyRunQueue.observe")(function* () {
     const rows = yield* use((state) => state.runs());
-    // Before MemAvailable and, in its callers, the GPU: see `readPrograms`.
+    // Before MemAvailable and the GPU, in its callers too: see `readPrograms`.
     const programs = yield* use((state) => state.programs());
     // An owner that died before saving its run's cgroup leaves the scope findable by name.
     const groups = yield* Effect.forEach(rows, (row) =>
@@ -703,6 +749,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       group === undefined ? Effect.succeed<HeavyRunHost.RunMemory>({}) : host.readMemory(group),
     );
     const available = yield* host.availableMemory;
+    const unified = yield* host.unifiedGpus;
     const livePrograms = new Set<string>();
     for (const program of programs) {
       const alive = yield* host.isAlive(
@@ -734,7 +781,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const readPrograms = new Set(
       programs.filter((program) => program.used !== null).map((program) => program.id),
     );
-    return { available, byId, seenPrograms, livePrograms, readPrograms } satisfies Facts;
+    return { available, unified, byId, seenPrograms, livePrograms, readPrograms } satisfies Facts;
   });
 
   const sweep = (state: HeavyRunState, facts: Facts) =>
@@ -789,16 +836,17 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   };
 
   /**
-   * Whether `budget` fits now beside running runs and hosted programs, without asking for it.
-   * What they use is already off free memory and the card's room, and what they may grow into
+   * Whether a need fits now beside running runs and hosted programs, without asking for it.
+   * What they use is already off free memory and the GPU's room, and what they may grow into
    * later is not held back. One not read yet counts at its budget, so two decisions back to back
    * can't both take the room it is about to fill.
    */
   const spareFor = (state: HeavyRunState, facts: Facts, rows: ReadonlyArray<RunRow>) => {
+    const floor = floorOf(facts.unified);
     const running = rows.filter((row) => row.state === "running");
     const programs = sweepPrograms(state, facts);
     const readAtSnapshot = (row: ProgramRow) => row.used !== null && facts.readPrograms.has(row.id);
-    const unread =
+    const unreadMemory =
       running.reduce(
         (total, row) =>
           total + (facts.byId.get(row.id)?.memory.unreclaimable === undefined ? row.budget : 0),
@@ -811,25 +859,35 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       (total, row) => total + (readAtSnapshot(row) ? 0 : (row.gpuBudget ?? 0)),
       0,
     );
+    const room = facts.unified === undefined ? undefined : unifiedRoom(facts.unified);
+    /** On a unified machine, the RAM that `gpuBytes` and what is unread take past a reservation. */
+    const overflow = (gpuBytes: number) =>
+      room === undefined ? 0 : Math.max(0, gpuUnread + gpuBytes - room.reserved);
+    /** The part of that an open with this need adds. */
+    const overflowOf = (gpu: GpuNeed | undefined) => overflow(gpu?.budgetBytes ?? 0) - overflow(0);
+    const spareBytes = facts.available - unreadMemory - overflow(0) - floor;
     return {
       running,
       programs,
-      unread,
+      floorBytes: floor,
+      spareBytes: Math.max(0, spareBytes),
+      overflowOf,
       /** A program unread at the snapshot has a reading now: fresh readings may find room. */
       readSince: programs.some((row) => row.used !== null && !readAtSnapshot(row)),
       // With nothing of T3's holding memory, waiting would free none: a job larger than free
       // memory still runs.
-      fits: (budget: number) =>
-        (running.length === 0 && programs.length === 0) ||
-        facts.available - unread - budget >= floor,
+      fits: (needed: number) =>
+        (running.length === 0 && programs.length === 0) || needed <= spareBytes,
       /** Why the GPU has no room for `gpu`, or nothing; as for memory, none of T3's on it fits. */
       gpuShort: (gpu: GpuNeed | undefined) => {
-        if (gpu === undefined || gpu.room === undefined || gpu.budgetBytes === 0) return undefined;
-        if (gpuHolders.length === 0) return undefined;
-        const spare = Math.max(0, gpu.room - gpuUnread);
-        return gpu.budgetBytes <= spare
+        if (gpu === undefined || gpu.budgetBytes === 0 || gpuHolders.length === 0) return undefined;
+        const limit = room === undefined ? gpu.room : room.borrowable;
+        if (limit === undefined) return undefined;
+        const needed = room === undefined ? gpu.budgetBytes : overflowOf(gpu);
+        const spare = Math.max(0, limit - (room === undefined ? gpuUnread : overflow(0)));
+        return needed <= spare
           ? undefined
-          : `needs ${formatSize(gpu.budgetBytes)} of GPU memory, and ${formatSize(spare)} is spare below 90% of a GPU`;
+          : `needs ${formatSize(needed)} of GPU memory, and ${formatSize(spare)} is spare below 90% of ${room === undefined ? "a GPU" : "the memory the GPU may borrow"}`;
       },
     };
   };
@@ -852,10 +910,14 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const rows = sweep(state, facts);
     const mine = rows.find((row) => row.id === id);
     if (mine === undefined || mine.cancelled === 1) return { type: "cancelled" } as const;
+    const { running, programs, floorBytes, spareBytes, overflowOf, fits, gpuShort } = spareFor(
+      state,
+      facts,
+      rows,
+    );
     // A run that finished while this one waited may have taught the job a new budget.
-    const budget = budgetOf(state);
+    const budget = budgetOf(state) + overflowOf(gpu);
     if (budget !== mine.budget) state.setBudget(id, budget);
-    const { running, programs, unread, fits, gpuShort } = spareFor(state, facts, rows);
     const aged = rows.find(
       (row) =>
         row.state === "waiting" &&
@@ -876,7 +938,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       budget,
       reason: ahead !== undefined ? "aging" : roomy ? "gpuMemory" : "memory",
       ...(roomy ? { detail: gpuBlocked } : {}),
-      spareBytes: Math.max(0, facts.available - unread - floor),
+      spareBytes,
+      floorBytes,
+      unified: facts.unified !== undefined,
       holders: running.map((row) => toHeavyRun(state, row, facts)),
       programs: programs.map(toProgram),
       ahead: ahead === undefined ? undefined : toHeavyRun(state, ahead, facts),
@@ -1101,7 +1165,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       if (shown !== lastWaiting) {
         lastWaiting = shown;
         const { budget: _, ...waiting } = decision;
-        yield* emit({ ...waiting, id, budgetBytes, floorBytes: floor });
+        yield* emit({ ...waiting, id, budgetBytes });
       }
       yield* Deferred.await(localCancel).pipe(Effect.timeoutOption(POLL_INTERVAL));
     }
@@ -1592,7 +1656,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       return {
         queueing: false,
         availableBytes: yield* host.availableMemory,
-        floorBytes: floor,
+        floorBytes: floorOf(yield* host.unifiedGpus),
         running: [],
         waiting: [],
         programs: [],
@@ -1608,7 +1672,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     return {
       queueing: true,
       availableBytes: facts.available,
-      floorBytes: floor,
+      floorBytes: floorOf(facts.unified),
       running: runs.filter((run) => run.state === "running"),
       waiting: runs.filter((run) => run.state === "waiting"),
       programs,
@@ -1913,8 +1977,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       ].join(" ");
       if (shown !== lastWaiting) {
         lastWaiting = shown;
-        const { budget: _, ...waiting } = decision;
-        yield* onWaiting({ ...waiting, id, budgetBytes: input.budgetBytes, floorBytes: floor });
+        const { budget, ...waiting } = decision;
+        yield* onWaiting({ ...waiting, id, budgetBytes: budget });
       }
       if (yield* Deferred.isDone(localCancel)) return "cancelled" as const;
       yield* Deferred.await(localCancel).pipe(Effect.timeoutOption(POLL_INTERVAL));
@@ -1934,7 +1998,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       const reservation = yield* use((opened) =>
         opened.transaction((): ProgramReservation | "again" => {
           const spare = spareFor(opened, facts, sweep(opened, facts));
-          const short = !spare.fits(input.budgetBytes)
+          const short = !spare.fits(input.budgetBytes + spare.overflowOf(gpu))
             ? "memory"
             : spare.gpuShort(gpu) !== undefined
               ? "gpuMemory"
@@ -1949,6 +2013,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             short,
             holders: spare.running.map((row) => toHeavyRun(opened, row, facts)),
             programs: spare.programs.map(toProgram),
+            unified: facts.unified !== undefined,
           };
         }),
       );
