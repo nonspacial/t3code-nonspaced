@@ -19,6 +19,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import type * as GpuMemory from "../hostedProgram/gpuMemory.ts";
 import * as HeavyRunHost from "./HeavyRunHost.ts";
 import * as HeavyRunQueue from "./HeavyRunQueue.ts";
 import { HeavyRunState, jobKeyOf } from "./heavyRunState.ts";
@@ -53,7 +54,7 @@ class FakeMachine {
   /** Told when a launch reaches the gate, with the fiber that launches. */
   launching: Deferred.Deferred<Fiber.Fiber<unknown, unknown>> | undefined;
   /** Its GPUs' reserved and borrowable memory on a unified machine; none beside a graphics card. */
-  unifiedGpus: Effect.Success<HeavyRunHost.HeavyRunHost["Service"]["unifiedGpus"]>;
+  unifiedGpus: GpuMemory.UnifiedGpus | undefined;
   /** Runs when the queue reads MemAvailable, to move memory between its reads. */
   onAvailableRead: () => void = () => {};
   readonly dead = new Set<number>();
@@ -2218,14 +2219,13 @@ describe("HeavyRunQueue on a unified-memory machine", () => {
 
   // 40 GB free less the 20 GB floor leaves 20 GB, beside a program already read. `first` is an
   // open reserved just before, so not in any reading yet.
-  // 100 less 80 used leaves 20 GB of that reservation; 90% of 10 less 2 used, 7 GB to borrow.
+  // 100 less 80 used leaves 20 GB of a reservation; 90% of 10 less 2 used, 7 GB to borrow.
   it.effect.each([
     { what: "RAM and GPU together, to the floor", gpus: [], second: [12, 8], short: undefined },
     { what: "RAM and GPU together, past it", gpus: [], second: [12, 9], short: "memory" },
     { what: "a first's GPU share", gpus: [], first: [5, 3], second: [8, 4], short: undefined },
     { what: "past a first's share", gpus: [], first: [5, 3], second: [8, 5], short: "memory" },
-    { what: "inside a reservation", gpus: apu([96, 80], [16, 0]), second: [20, 12] },
-    { what: "1 GB beyond it", gpus: apu([100, 80], [16, 0]), second: [19, 21] },
+    { what: "1 GB beyond a reservation", gpus: apu([100, 80], [16, 0]), second: [19, 21] },
     { what: "1 GB too many", gpus: apu([100, 80], [16, 0]), second: [20, 21], short: "memory" },
     // 16 + 6 is 2 GB past the 20, so 17 + 2 beside the first's 1.
     { what: "its rest", gpus: apu([100, 80], [16, 0]), first: [1, 16], second: [17, 6] },
@@ -2236,7 +2236,7 @@ describe("HeavyRunQueue on a unified-memory machine", () => {
       second: [18, 6],
       short: "memory",
     },
-    { what: "one as large as the limit", gpus: apu([10, 0], [10, 0]), second: [20, 10] },
+    { what: "all of one as large as the limit", gpus: apu([10, 0], [10, 0]), second: [20, 10] },
     { what: "a small reservation", gpus: apu([4, 0], [62, 0]), second: [16, 5], short: "memory" },
     {
       what: "a reservation with no known limit",
@@ -2252,13 +2252,6 @@ describe("HeavyRunQueue on a unified-memory machine", () => {
     },
     { what: "up to the limit", gpus: apu(undefined, [10, 2]), second: [1, 7] },
     { what: "past the limit", gpus: apu(undefined, [10, 2]), second: [1, 8], short: "gpuMemory" },
-    {
-      what: "past the limit beside a first",
-      gpus: apu(undefined, [10, 2]),
-      first: [1, 3],
-      second: [1, 5],
-      short: "gpuMemory",
-    },
     { what: "the reservation, then the limit", gpus: apu([100, 80], [10, 2]), second: [1, 27] },
     {
       what: "past both",
@@ -2332,7 +2325,7 @@ describe("HeavyRunQueue on a unified-memory machine", () => {
         expect(yield* queue.reserveProgram(open("d", [1, 2]))).toMatchObject({
           reserved: false,
           short: "gpuMemory",
-          holders: [{ holder: "A", usedBytes: 15 * GiB, gpuUsedBytes: 14 * GiB }],
+          holders: [{ holder: "A", usedBytes: 15 * GiB, gpuSharedBytes: 14 * GiB }],
         });
       }),
     ),

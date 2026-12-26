@@ -83,7 +83,7 @@ export class HeavyRunHost extends Context.Service<
     readonly totalMemory: number;
     readonly availableMemory: Effect.Effect<number>;
     /** On a unified machine, its GPUs' reserved and borrowable memory now; nothing on any other. */
-    readonly unifiedGpus: GpuMemory.GpuMemory["Service"]["unified"];
+    readonly unifiedGpus: Effect.Effect<GpuMemory.UnifiedGpus | undefined>;
     readonly self: ProcessRef;
     readonly isAlive: (process: ProcessRef) => Effect.Effect<boolean>;
     /** Stopped by a signal or a tracer, such as a shell's Ctrl-Z: alive, but not going on. */

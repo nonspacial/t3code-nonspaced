@@ -37,9 +37,7 @@ export class GpuMemory extends Context.Service<
      * driver says; nothing otherwise. Settled once read: until nvidia-smi says, asked at most once
      * a minute, NVIDIA's GPUs are taken for cards, and its failing after changes nothing.
      */
-    readonly unified: Effect.Effect<
-      ReadonlyArray<Pick<HostedProgramGpu, "reserved" | "borrowable">> | undefined
-    >;
+    readonly unified: Effect.Effect<UnifiedGpus | undefined>;
     /**
      * On a unified machine, what each asked process holds of its GPUs, from one reading; null
      * where it can't be read. Nothing on any other machine, without reading a GPU.
@@ -49,6 +47,9 @@ export class GpuMemory extends Context.Service<
     ) => Effect.Effect<ReadonlyMap<number, GpuShare | null> | undefined>;
   }
 >()("t3/hostedProgram/gpuMemory") {}
+
+/** A unified machine's GPUs: what each has reserved and may borrow, where its driver says. */
+export type UnifiedGpus = ReadonlyArray<Pick<HostedProgramGpu, "reserved" | "borrowable">>;
 
 /** A process's GPU memory on a unified machine: in the GPU's reservation, and in system memory. */
 export interface GpuShare {
@@ -302,6 +303,9 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       ? Effect.succeed(false)
       : Effect.forEach(nvidiaPci, asleep).pipe(Effect.map((states) => states.every(Boolean)));
 
+  // The untraced helpers from here on are small sysfs and procfs reads, within the span of `make`
+  // or of the service operation that calls them.
+
   /**
    * Whether a non-NVIDIA GPU is integrated, settled at start; `guessed` when only amdgpu's
    * reservation size said. Nothing for a driver T3 can't read.
@@ -369,11 +373,8 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
   }) {
     const device = path.join(drm, card.card, "device");
     const named = { name: cardName(card), driver: card.driver };
-    if (kind === undefined) {
-      return { ...named, integrated: false, unreadable: "driverUnsupported" as const };
-    }
-    const note = kind.guessed === true ? { note: "integratedByVramSize" as const } : {};
-    if (kind.integrated) {
+    const note = kind?.guessed === true ? { note: "integratedByVramSize" as const } : {};
+    if (kind?.integrated === true) {
       return {
         ...named,
         source: "drmFdinfo" as const,
@@ -404,7 +405,7 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
           integrated: false,
           unreadable: "cardSizeUnknown" as const,
         };
-      default: {
+      case "xe": {
         const tiles = (yield* fileSystem
           .readDirectory(device)
           .pipe(Effect.orElseSucceed(() => []))).filter((entry) => /^tile\d+$/.test(entry));
@@ -428,6 +429,8 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
               unreadable: "cardUseUnknown" as const,
             };
       }
+      default:
+        return { ...named, integrated: false, unreadable: "driverUnsupported" as const };
     }
   });
 

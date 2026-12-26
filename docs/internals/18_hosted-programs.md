@@ -362,23 +362,21 @@ is read through `nvidia-smi`, which lists graphics clients as well as compute on
 FFI, whose wrong struct layout would crash the server; a failed or partial reading is unknown, never
 zero. AMD and Intel use DRM fdinfo with card totals from sysfs.
 
-A machine is unified when it has a GPU and all are integrated; one T3 can't classify counts as a
-card. There the GPU need, less the free part of a large reservation, counts against RAM. Beside a
-card nothing changes, since the program may be on either. The kernel charges GPU buffers to no
-cgroup, so a heavy run's are read per process and added to its cgroup's use, and the heavy-run
-slice's limit doesn't cover them. Memory a program lends the GPU can be in both its figures, which
-overestimates, the safe direction. A reservation smaller than the borrowing limit, or beside an
-unknown one, is ignored, because amdgpu prefers its reservation only when that is at least as large.
-Only the borrowing limit reads as short of GPU memory: every other shortfall is RAM, and freeing RAM
-wouldn't raise that limit.
+A machine is unified when it has a GPU and all are integrated, since beside a card a program may be
+on either; a GPU T3 can't classify counts as a card. There the GPU need, less the free part of a
+large reservation, counts against RAM. The kernel charges GPU buffers to no cgroup, so a heavy run's
+are read per process and added to its cgroup's use, and the heavy-run slice's limit doesn't cover
+them. Memory a program lends the GPU can be in both its figures, which overestimates, the safe
+direction. A reservation smaller than the borrowing limit, or beside an unknown one, is ignored,
+because amdgpu prefers its reservation only when that is at least as large. Only the borrowing limit
+reads as short of GPU memory: every other shortfall is RAM, and freeing RAM wouldn't raise that
+limit.
 
 amdgpu doesn't tell an unprivileged reader it drives an APU before kernel 7.0's `uma` folder, so the
-kind comes from which busy files exist: it hides `mem_busy_percent` on APUs, and on Vega 10, a card,
-which is named by PCI id. T3 only checks that they exist, since reading one wakes a sleeping card.
-With neither file, under 2 GB of its own memory counts as integrated, and Settings says it is a
-guess. New facts about a GPU go in optional fields of the memory report, never a new value in an
-existing literal, because older clients decode it too. Only NVIDIA graphics cards are proven on
-hardware; no unified machine is.
+kind is inferred from which files the driver publishes, and Settings says when only the size of the
+GPU's own memory was left to guess by. New facts about a GPU go in optional fields of the memory
+report, never a new value in an existing literal, because older clients decode it too. Only NVIDIA
+graphics cards are proven on hardware; no unified machine is.
 
 ## Registered MCP and grants
 

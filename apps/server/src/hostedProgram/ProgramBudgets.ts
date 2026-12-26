@@ -143,7 +143,7 @@ const runHolder = (run: HeavyRun): HostedProgramMemoryHolder => ({
   name: run.job,
   holder: run.holder,
   bytes: run.usedBytes ?? run.budgetBytes,
-  ...(run.gpuUsedBytes === undefined ? {} : { gpuBytes: run.gpuUsedBytes }),
+  ...(run.gpuSharedBytes === undefined ? {} : { gpuBytes: run.gpuSharedBytes }),
 });
 
 /** With `unified`, the memory it holds counts its GPU memory, which is RAM there. */
@@ -483,9 +483,13 @@ export const layer = Layer.effect(ProgramBudgets, make({ procRoot: "/proc" }));
 
 /**
  * `file` as a program opened on it learns its peaks: its real path, from a thread's `root` when
- * relative. As given when it can't be found, which the open itself refuses.
+ * relative. As given when it can't be found, which the open itself refuses; null without one.
  */
-export const learnedFileOf = Effect.fnUntraced(function* (file: string, root: string | undefined) {
+export const learnedFileOf = Effect.fn("ProgramBudgets.learnedFileOf")(function* (
+  file: string | null | undefined,
+  root: string | undefined,
+) {
+  if (!file) return null;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   if (root === undefined && !path.isAbsolute(file)) return file;

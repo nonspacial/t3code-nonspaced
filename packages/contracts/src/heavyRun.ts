@@ -17,7 +17,7 @@ export const HeavyRun = Schema.Struct({
   /** Memory the run uses now, once measured. Running runs only. */
   usedBytes: Schema.optionalKey(NonNegativeInt),
   /** The part of `usedBytes` its GPU holds, where the GPU shares the computer's memory. */
-  gpuUsedBytes: Schema.optionalKey(NonNegativeInt),
+  gpuSharedBytes: Schema.optionalKey(NonNegativeInt),
   peakBytes: Schema.optionalKey(NonNegativeInt),
   /** When it started waiting, or started running. */
   since: IsoDateTime,

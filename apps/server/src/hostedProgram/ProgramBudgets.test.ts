@@ -30,7 +30,7 @@ class FakeHost {
   available = 100 * GiB;
   readonly dead = new Set<number>();
   /** Its GPUs on a unified machine; none beside a graphics card. */
-  unifiedGpus: Effect.Success<HeavyRunHost.HeavyRunHost["Service"]["unifiedGpus"]>;
+  unifiedGpus: GpuMemory.UnifiedGpus | undefined;
   /** What a heavy run holds; it runs until its test ends. */
   runMemory: HeavyRunHost.RunMemory = {};
   service(): HeavyRunHost.HeavyRunHost["Service"] {

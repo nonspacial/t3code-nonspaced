@@ -1,4 +1,5 @@
 import type { HeavyRun, HeavyRunProgram, HeavyRunQueueStatus } from "@t3tools/contracts/heavyRun";
+import type { HostedProgramGpuMemoryPart } from "@t3tools/contracts/hostedProgram";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -17,6 +18,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import type * as GpuMemory from "../hostedProgram/gpuMemory.ts";
 import * as HeavyRunHost from "./HeavyRunHost.ts";
 import {
   HeavyRunClaims,
@@ -377,17 +379,12 @@ const BRIEF_NAME_LENGTH = 60;
 /** Opening waits or asks once a card, or what a GPU may borrow, would pass this share of it. */
 export const GPU_SHARE = 0.9;
 
-type UnifiedGpus = Effect.Success<HeavyRunHost.HeavyRunHost["Service"]["unifiedGpus"]>;
-
 /** 5% of the machine's memory; 10% where the desktop draws from the same pool as the GPU. */
-const defaultFloorBytes = (totalBytes: number, unified: UnifiedGpus) =>
+const defaultFloorBytes = (totalBytes: number, unified: GpuMemory.UnifiedGpus | undefined) =>
   Math.round(totalBytes * (unified === undefined ? 0.05 : 0.1));
 
 /** The most room below `share` of one of `parts`; nothing where no size and use are known. */
-const roomiest = (
-  parts: ReadonlyArray<NonNullable<UnifiedGpus>[number]["reserved" | "borrowable"]>,
-  share: number,
-) => {
+const roomiest = (parts: ReadonlyArray<HostedProgramGpuMemoryPart | undefined>, share: number) => {
   const rooms = parts.flatMap((part) =>
     part?.usedBytes === undefined
       ? []
@@ -402,7 +399,7 @@ const roomiest = (
  * A driver prefers a reservation only when it is at least as large as what it may borrow, so
  * without that limit it isn't counted.
  */
-const unifiedRoom = (gpus: NonNullable<UnifiedGpus>) => ({
+const unifiedRoom = (gpus: GpuMemory.UnifiedGpus) => ({
   reserved:
     roomiest(
       gpus
@@ -634,7 +631,7 @@ interface RunFacts {
 
 interface Facts {
   readonly available: number;
-  readonly unified: UnifiedGpus;
+  readonly unified: GpuMemory.UnifiedGpus | undefined;
   readonly byId: ReadonlyMap<string, RunFacts>;
   /** Hosted programs read, and those whose process, or server before it is known, still lives. */
   readonly seenPrograms: ReadonlySet<string>;
@@ -652,7 +649,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const { stateDir } = settings;
-  const floorOf = (unified: UnifiedGpus) =>
+  const floorOf = (unified: GpuMemory.UnifiedGpus | undefined) =>
     settings.floorBytes ?? defaultFloorBytes(host.totalMemory, unified);
   const unmeasured = settings.unmeasuredBytes ?? Math.round(host.totalMemory / 2);
   const agingMs = Duration.toMillis(Duration.fromInputUnsafe(settings.agingLimit ?? AGING_LIMIT));
@@ -838,7 +835,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         ? { usedBytes: memory.unreclaimable }
         : {}),
       ...(row.state === "running" && memory.gpuShared !== undefined
-        ? { gpuUsedBytes: memory.gpuShared }
+        ? { gpuSharedBytes: memory.gpuShared }
         : {}),
       ...(row.state === "running" && memory.peak !== undefined ? { peakBytes: memory.peak } : {}),
       since: iso(row.startedAt ?? row.askedAt),

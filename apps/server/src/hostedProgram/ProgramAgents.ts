@@ -901,12 +901,10 @@ const make = Effect.gen(function* () {
           {
             id,
             profile: target.profile,
-            file: target.file
-              ? yield* ProgramBudgets.learnedFileOf(
-                  target.file,
-                  yield* threadWorkspaceRoot(target.threadId),
-                )
-              : null,
+            file: yield* ProgramBudgets.learnedFileOf(
+              target.file,
+              yield* threadWorkspaceRoot(target.threadId),
+            ),
             program: ProgramBudgets.programLabel(target.profile, target.file ?? null, {
               workingCopy: target.workingCopy,
             }),
