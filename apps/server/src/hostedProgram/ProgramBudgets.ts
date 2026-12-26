@@ -485,6 +485,19 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
 export const layer = Layer.effect(ProgramBudgets, make({ procRoot: "/proc" }));
 
 /**
+ * `file` as a program opened on it learns its peaks: its real path, from a thread's `root` when
+ * relative. As given when it can't be found, which the open itself refuses.
+ */
+export const learnedFileOf = Effect.fnUntraced(function* (file: string, root: string | undefined) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (root === undefined && !path.isAbsolute(file)) return file;
+  return yield* fileSystem
+    .realPath(root === undefined ? file : path.resolve(root, file))
+    .pipe(Effect.orElseSucceed(() => file));
+});
+
+/**
  * What a program's peaks are learned under: its profile, and the file it opens with any working
  * copy's `.wip-<tag>` dropped, so every copy of one master shares the master's budget.
  */

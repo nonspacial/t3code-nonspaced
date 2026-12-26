@@ -17399,6 +17399,7 @@ const fakeBudgets = Effect.fn(function* (options: {
   const unreserved: Array<string> = [];
   /** What each reserved or admitted open is listed as in the queue. */
   const labels: Array<string> = [];
+  const files: Array<string | null> = [];
   let short = options.short;
   const waitingSeen = yield* Deferred.make<string>();
   const reservedSeen = yield* Deferred.make<void>();
@@ -17408,6 +17409,7 @@ const fakeBudgets = Effect.fn(function* (options: {
       Effect.sync(() => {
         reserved.push(input.id);
         labels.push(input.program);
+        files.push(input.file);
         return short;
       }).pipe(
         Effect.tap(() => Deferred.succeed(reservedSeen, undefined)),
@@ -17423,6 +17425,7 @@ const fakeBudgets = Effect.fn(function* (options: {
       Effect.gen(function* () {
         admitted.push(input.id);
         labels.push(input.program);
+        files.push(input.file);
         if (options.admitAtOnce === true) return "admitted" as const;
         const text = "waiting for memory: thread-9 (Blender (city.blend)) holds 30.0 GB";
         waitingTexts.set(input.id, text);
@@ -17464,6 +17467,8 @@ const fakeBudgets = Effect.fn(function* (options: {
     reserved,
     unreserved,
     labels,
+    /** The file each open was checked for. */
+    files,
     /** Memory frees up: a person's open fits from now on. */
     roomy: () => {
       short = undefined;
@@ -17551,6 +17556,8 @@ liveShared("Memory budgets", (it) => {
         // One reservation, taken over by the program's hold under the same id: no gap, no twice.
         expect(budgets.reserved).toHaveLength(1);
         expect(budgets.tracked.map((program) => program.id)).toEqual(budgets.reserved);
+        // Checked for the file its program's peaks are learned under.
+        expect(budgets.files).toEqual(budgets.tracked.map((program) => program.file));
       }).pipe(Effect.scoped),
   );
 
@@ -17765,6 +17772,7 @@ liveShared("Memory budgets", (it) => {
       yield* awaitState((state) => state.status === "running");
       // The program's own hold takes over the place its open was admitted under.
       expect(budgets.tracked.map((program) => program.id)).toEqual(budgets.admitted);
+      expect(budgets.files).toEqual(budgets.tracked.map((program) => program.file));
       const status = yield* programs.status({ threadId, session: "session-1" });
       expect(status.programs).toMatchObject([
         {
