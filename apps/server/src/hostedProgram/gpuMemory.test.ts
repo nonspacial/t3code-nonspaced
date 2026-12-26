@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import type * as Scope from "effect/Scope";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as GpuMemory from "./gpuMemory.ts";
 
@@ -691,7 +692,22 @@ describe("GpuMemory", () => {
           answer = "";
           expect(yield* gpus.cards).toEqual([{ ...failed, integrated: false }]);
           expect(yield* gpus.unified).toBeUndefined();
+          // Nor does an error in a figure's place, on any GPU: only the driver's "no figure" does.
+          for (const error of [
+            "[Unknown Error]",
+            "[GPU is lost]",
+            "[Insufficient Permissions]",
+            "",
+          ]) {
+            for (const row of [`${error}, ${error}`, `[N/A], ${error}`, `${error}, [N/A]`]) {
+              answer = `NVIDIA GB10, [N/A], [N/A]\nNVIDIA GB10, ${row}\n`;
+              expect((yield* gpus.cards).map((gpu) => gpu.integrated)).toEqual([false, false]);
+              expect(yield* gpus.unified).toBeUndefined();
+            }
+          }
           // A DGX Spark.
+          answer = "NVIDIA GB10, [N/A], Not Supported\nNVIDIA GB10, n/a, [NOT SUPPORTED]\n";
+          expect((yield* gpus.cards).map((gpu) => gpu.integrated)).toEqual([true, true]);
           answer = "NVIDIA GB10, [N/A], [N/A]\n";
           expect(yield* gpus.cards).toEqual([
             { name: "NVIDIA GB10", driver: "nvidia", source: "nvidiaSmi", integrated: true },
@@ -701,6 +717,21 @@ describe("GpuMemory", () => {
           answer = undefined;
           expect(yield* gpus.unified).toEqual([]);
           expect(yield* gpus.cards).toEqual([{ ...failed, integrated: true }]);
+
+          // Until it settles, the queue's own reads ask at most once a minute.
+          const unsettled = yield* fake.gpus();
+          const asked = () => fake.smiCalls.filter((args) => args.includes(CARDS)).length;
+          const before = asked();
+          expect(yield* unsettled.unified).toBeUndefined();
+          answer = "NVIDIA GB10, [N/A], [N/A]\n";
+          yield* TestClock.adjust("59 seconds");
+          expect(yield* unsettled.unified).toBeUndefined();
+          expect(yield* unsettled.unifiedProcesses([1])).toBeUndefined();
+          expect(asked()).toBe(before + 1);
+          yield* TestClock.adjust("1 second");
+          expect(yield* unsettled.unified).toEqual([]);
+          expect(yield* unsettled.unifiedProcesses([1])).toEqual(new Map([[1, null]]));
+          expect(asked()).toBe(before + 2);
         }),
       ),
   );

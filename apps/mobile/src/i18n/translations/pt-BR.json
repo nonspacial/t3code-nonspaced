@@ -6815,6 +6815,7 @@
   "facb57fb12385e44": "Integrada: compartilha a memória do computador",
   "176d118be6a066a2": "Reservado para a GPU",
   "e8f171fac5138e51": "Máximo de RAM que pode usar",
+  "f807c2e9734fcded": "O nvidia-smi não respondeu, então só a memória do sistema conta.",
   "2b4b6847a3037404": "O driver desta GPU não informa se ela é integrada, então o T3 Code se baseia na memória própria dela. Com menos de 2 GB, conta como integrada; com mais, como placa separada.",
   "06cd6b2977eca575": "Vale para o editor de mensagens quando um teclado físico está conectado.",
   "594e7e2af13a8e52": "Os celulares mostram as quatro primeiras seções ativadas; as barras laterais dos tablets Android mostram todas as seções ativadas. As seções restantes aparecem no topo de Configurações. As seções ocultas aparecem só aqui. Configurações sempre fica por último. Salvo neste dispositivo.",

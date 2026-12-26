@@ -6883,6 +6883,7 @@
   "facb57fb12385e44": "Intégré : partage la mémoire de l'ordinateur",
   "176d118be6a066a2": "Réservé au GPU",
   "e8f171fac5138e51": "RAM maximale qu'il peut emprunter",
+  "f807c2e9734fcded": "nvidia-smi n'a pas répondu : seule la mémoire système compte.",
   "2b4b6847a3037404": "Le pilote de ce GPU n'indique pas s'il est intégré : T3 Code se fie donc à sa mémoire propre. Avec moins de 2 Go, il compte comme intégré, avec plus, comme carte à part.",
   "06cd6b2977eca575": "S’applique à la zone de saisie quand un clavier physique est connecté.",
   "594e7e2af13a8e52": "Les téléphones affichent les quatre premières sections activées ; les barres latérales des tablettes Android affichent toutes les sections activées. Les sections restantes apparaissent en haut des Paramètres. Les sections masquées n’apparaissent qu’ici. Paramètres reste toujours en dernier. Enregistré sur cet appareil.",

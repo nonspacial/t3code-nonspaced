@@ -73,7 +73,7 @@ While a run waits, it says why and who holds the memory: each running run's hold
 Some computers have no graphics card, only a GPU that uses the computer's memory: Intel integrated graphics, AMD processors with built-in graphics such as Strix Halo and most handhelds, and NVIDIA's DGX Spark. There, T3 Code adds up the RAM and GPU memory a program needs and checks the total against free memory. A heavy run's use, and the budget learned from it, include its GPU memory too.
 
 - The floor is 10% of the computer's memory instead of 5%, because your desktop draws from the same memory as the GPU.
-- If the BIOS reserves a large part of the memory for the GPU, such as 96 of 128 GB, programs' GPU memory fills that part first. A reservation smaller than the most RAM the GPU may borrow isn't counted as room.
+- If the BIOS reserves a large part of the memory for the GPU, such as 96 of 128 GB, programs' GPU memory fills that part first. A reservation isn't counted as room when it's smaller than the most RAM the GPU may borrow, or the driver doesn't give that limit.
 - If an open would take the GPU past 90% of the most RAM it may borrow, T3 Code says GPU memory is short. Freeing other memory doesn't help then, so quit a program, or cancel a heavy run, that uses the GPU.
 - The limit on what heavy runs take together doesn't cover their GPU memory.
 

@@ -6365,6 +6365,7 @@
   "facb57fb12385e44": "Integrated: shares the computer's memory",
   "176d118be6a066a2": "Reserved for the GPU",
   "e8f171fac5138e51": "Most RAM it may borrow",
+  "f807c2e9734fcded": "nvidia-smi didn't answer, so only system memory counts.",
   "2b4b6847a3037404": "This GPU's driver doesn't say whether it's integrated, so T3 Code goes by its own memory. With under 2 GB it counts as integrated, with more as a separate card.",
   "06cd6b2977eca575": "Applies to the composer when a hardware keyboard is connected.",
   "594e7e2af13a8e52": "Phones show the first four enabled sections; Android tablet rails show all enabled sections. Remaining sections appear at the top of Settings. Hidden sections appear only here. Settings always stays last. Saved on this device.",

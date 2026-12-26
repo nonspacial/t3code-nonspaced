@@ -7011,6 +7011,7 @@
   "facb57fb12385e44": "Integriert: teilt sich den Speicher des Computers",
   "176d118be6a066a2": "Für die GPU reserviert",
   "e8f171fac5138e51": "Höchstens geliehener RAM",
+  "f807c2e9734fcded": "nvidia-smi hat nicht geantwortet, daher zählt nur der Arbeitsspeicher.",
   "2b4b6847a3037404": "Der Treiber dieser GPU gibt nicht an, ob sie integriert ist. T3 Code richtet sich daher nach ihrem eigenen Speicher: Mit weniger als 2 GB zählt sie als integriert, mit mehr als eigene Karte.",
   "06cd6b2977eca575": "Gilt für das Eingabefeld, wenn eine Hardware-Tastatur verbunden ist.",
   "594e7e2af13a8e52": "Smartphones zeigen die ersten vier aktivierten Bereiche; Android-Tablet-Leisten zeigen alle aktivierten Bereiche. Übrige Bereiche erscheinen oben in den Einstellungen. Ausgeblendete Bereiche erscheinen nur hier. Einstellungen bleibt immer zuletzt. Auf diesem Gerät gespeichert.",

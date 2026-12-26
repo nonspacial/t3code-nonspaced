@@ -351,6 +351,12 @@ function SharedGpuMemory(props: { readonly gpus: MemoryReport["gpus"] }) {
               <Text className="text-sm">{usedOfText(gpu.borrowable, gt)}</Text>
             </Fact>
           )}
+          {/* The one reason an integrated GPU can have. */}
+          {gpu.unreadable === "nvidiaSmiFailed" ? (
+            <Text className="text-xs text-warning-foreground">
+              {gt`nvidia-smi didn't answer, so only system memory counts.`}
+            </Text>
+          ) : null}
           {gpu.note === undefined ? null : (
             <Text className="text-xs text-foreground-muted">
               {gt`This GPU's driver doesn't say whether it's integrated, so T3 Code goes by its own memory. With under 2 GB it counts as integrated, with more as a separate card.`}

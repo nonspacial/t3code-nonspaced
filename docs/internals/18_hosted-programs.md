@@ -367,10 +367,10 @@ card. There the GPU need, less the free part of a large reservation, counts agai
 card nothing changes, since the program may be on either. The kernel charges GPU buffers to no
 cgroup, so a heavy run's are read per process and added to its cgroup's use, and the heavy-run
 slice's limit doesn't cover them. Memory a program lends the GPU can be in both its figures, which
-overestimates, the safe direction. A reservation smaller than the borrowing limit is ignored,
-because amdgpu prefers its reservation only when that is at least as large. Only the borrowing limit
-reads as short of GPU memory: every other shortfall is RAM, and freeing RAM wouldn't raise that
-limit.
+overestimates, the safe direction. A reservation smaller than the borrowing limit, or beside an
+unknown one, is ignored, because amdgpu prefers its reservation only when that is at least as large.
+Only the borrowing limit reads as short of GPU memory: every other shortfall is RAM, and freeing RAM
+wouldn't raise that limit.
 
 amdgpu doesn't tell an unprivileged reader it drives an APU before kernel 7.0's `uma` folder, so the
 kind comes from which busy files exist: it hides `mem_busy_percent` on APUs, and on Vega 10, a card,

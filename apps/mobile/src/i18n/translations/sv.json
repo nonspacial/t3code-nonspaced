@@ -6621,6 +6621,7 @@
   "facb57fb12385e44": "Integrerad: delar datorns minne",
   "176d118be6a066a2": "Reserverat för GPU:n",
   "e8f171fac5138e51": "Mest RAM den får låna",
+  "f807c2e9734fcded": "nvidia-smi svarade inte, så bara systemminnet räknas.",
   "2b4b6847a3037404": "Den här GPU:ns drivrutin anger inte om den är integrerad, så T3 Code går efter dess eget minne. Med under 2 GB räknas den som integrerad, med mer som ett eget kort.",
   "06cd6b2977eca575": "Gäller inmatningsfältet när ett fysiskt tangentbord är anslutet.",
   "594e7e2af13a8e52": "Telefoner visar de fyra första aktiverade avsnitten; Android-surfplattors sidolist visar alla aktiverade avsnitt. Återstående avsnitt visas överst i Inställningar. Dolda avsnitt visas bara här. Inställningar ligger alltid sist. Sparas på den här enheten.",

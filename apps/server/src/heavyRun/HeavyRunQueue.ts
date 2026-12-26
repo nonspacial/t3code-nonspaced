@@ -399,13 +399,17 @@ const roomiest = (
 /**
  * A unified machine's room for GPU memory: all that is free of a reservation, and below 90% of
  * the RAM the driver lets it borrow.
- * A driver prefers a reservation only when it is at least as large as what it may borrow.
+ * A driver prefers a reservation only when it is at least as large as what it may borrow, so
+ * without that limit it isn't counted.
  */
 const unifiedRoom = (gpus: NonNullable<UnifiedGpus>) => ({
   reserved:
     roomiest(
       gpus
-        .filter((gpu) => (gpu.reserved?.totalBytes ?? 0) >= (gpu.borrowable?.totalBytes ?? 0))
+        .filter(
+          ({ reserved, borrowable }) =>
+            borrowable !== undefined && (reserved?.totalBytes ?? 0) >= borrowable.totalBytes,
+        )
         .map((gpu) => gpu.reserved),
       1,
     ) ?? 0,

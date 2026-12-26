@@ -2238,7 +2238,12 @@ describe("HeavyRunQueue on a unified-memory machine", () => {
     },
     { what: "one as large as the limit", gpus: apu([10, 0], [10, 0]), second: [20, 10] },
     { what: "a small reservation", gpus: apu([4, 0], [62, 0]), second: [16, 5], short: "memory" },
-    { what: "a reservation with no limit", gpus: apu([100, 80], undefined), second: [20, 20] },
+    {
+      what: "a reservation with no known limit",
+      gpus: apu([100, 80], undefined),
+      second: [20, 1],
+      short: "memory",
+    },
     {
       what: "a reservation of unknown use",
       gpus: apu([100], [16, 0]),

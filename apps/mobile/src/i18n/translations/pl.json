@@ -7318,6 +7318,7 @@
   "facb57fb12385e44": "Zintegrowany: współdzieli pamięć komputera",
   "176d118be6a066a2": "Zarezerwowane dla GPU",
   "e8f171fac5138e51": "Najwięcej RAM, ile może pożyczyć",
+  "f807c2e9734fcded": "nvidia-smi nie odpowiedziało, więc liczy się tylko pamięć systemowa.",
   "2b4b6847a3037404": "Sterownik tego GPU nie podaje, czy jest ono zintegrowane, więc T3 Code kieruje się jego własną pamięcią. Z mniej niż 2 GB liczy się jako zintegrowane, a z większą jako osobna karta.",
   "06cd6b2977eca575": "Dotyczy kompozytora, gdy podłączona jest klawiatura sprzętowa.",
   "594e7e2af13a8e52": "Telefony pokazują pierwsze cztery włączone sekcje; paski tabletów Android pokazują wszystkie włączone sekcje. Pozostałe sekcje pojawiają się na górze Ustawień. Ukryte sekcje pojawiają się tylko tutaj. Ustawienia zawsze są na końcu. Zapisane na tym urządzeniu.",

@@ -34,8 +34,8 @@ export class GpuMemory extends Context.Service<
     readonly load: Effect.Effect<GpuLoad>;
     /**
      * When every GPU is integrated, each one's reserved and borrowable memory now, where its
-     * driver says; nothing otherwise. Settled once read: an nvidia-smi failing before it answers
-     * leaves NVIDIA's GPUs unclassified, so cards, and failing after changes nothing.
+     * driver says; nothing otherwise. Settled once read: until nvidia-smi says, asked at most once
+     * a minute, NVIDIA's GPUs are taken for cards, and its failing after changes nothing.
      */
     readonly unified: Effect.Effect<
       ReadonlyArray<Pick<HostedProgramGpu, "reserved" | "borrowable">> | undefined
@@ -225,6 +225,10 @@ const processMemory = (text: string) => {
 /** A whole number of MiB from nvidia-smi's CSV, in bytes; none for `[N/A]` or anything else. */
 const mibField = (field: string | undefined) =>
   field !== undefined && /^\d+$/.test(field) ? Number(field) * MiB : undefined;
+
+/** The driver saying it keeps no such figure, unlike an error in the figure's place. */
+const noFigure = (field: string | undefined) =>
+  field !== undefined && /^\[?(?:N\/A|Not Supported)\]?$/i.test(field);
 
 /** `a, b, c` lines of nvidia-smi's CSV. */
 const csvRows = (text: string) =>
@@ -530,19 +534,27 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
     },
   );
 
-  // Settled by the first nvidia-smi that answers. Integrated only when no GPU has a total or a
-  // use, as on a DGX Spark: one such beside a measured card can't be told from a card.
   let nvidiaIntegrated: boolean | undefined;
-  const nvidiaCards = Effect.gen(function* () {
+  /**
+   * nvidia-smi's cards, settling whether they are integrated by the first answer that says.
+   * Integrated only when no GPU has a total or a use, as on a DGX Spark: one such beside a
+   * measured card can't be told from a card. An error settles nothing.
+   */
+  const settleNvidia = Effect.gen(function* () {
     const rows = yield* settings.nvidiaSmi(CARD_TOTALS).pipe(
       Effect.map(csvRows),
       Effect.orElseSucceed(() => []),
     );
-    if (rows.length > 0) {
-      nvidiaIntegrated ??= rows.every(
-        ([, total, used]) => mibField(total) === undefined && mibField(used) === undefined,
-      );
-    }
+    const figures = rows.flatMap(([, total, used]) => [total, used]);
+    if (figures.some((figure) => mibField(figure) !== undefined)) nvidiaIntegrated ??= false;
+    else if (figures.length > 0 && figures.every(noFigure)) nvidiaIntegrated ??= true;
+    return rows;
+  }).pipe(Effect.withSpan("GpuMemory.settleNvidia"));
+  // The queue and the sampler ask every few seconds; an nvidia-smi that can't answer costs seconds.
+  const settleNvidiaSeldom = yield* Effect.cachedWithTTL(settleNvidia, "1 minute");
+
+  const nvidiaCards = Effect.gen(function* () {
+    const rows = yield* settleNvidia;
     if (rows.length > 0 && nvidiaIntegrated) {
       return rows.map(([name]) => ({
         name: name!,
@@ -667,7 +679,9 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
 
   const isUnified = Effect.gen(function* () {
     if (others.some(({ kind }) => kind?.integrated !== true)) return false;
-    if (nvidia && nvidiaIntegrated === undefined && !(yield* nvidiaAsleep)) yield* nvidiaCards;
+    if (nvidia && nvidiaIntegrated === undefined && !(yield* nvidiaAsleep)) {
+      yield* settleNvidiaSeldom;
+    }
     return nvidia ? nvidiaIntegrated === true : others.length > 0;
   });
 
