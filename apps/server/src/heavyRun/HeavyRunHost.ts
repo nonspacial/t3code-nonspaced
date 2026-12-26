@@ -33,6 +33,8 @@ export interface RunMemory {
    * MemAvailable already counts as free.
    */
   readonly unreclaimable?: number | undefined;
+  /** The part of it that is GPU buffers, on a unified machine; absent where it can't be read. */
+  readonly gpuShared?: number | undefined;
   /** False once no process is left in the scope, even if the command's children outlived it. */
   readonly populated?: boolean | undefined;
 }
@@ -208,6 +210,7 @@ export const readRunMemory = Effect.fn("HeavyRunHost.readRunMemory")(function* (
     current: current === undefined ? undefined : parseCounter(current),
     peak: peak === undefined ? undefined : parseCounter(peak),
     unreclaimable: charged === undefined ? undefined : charged + (gpuShared ?? 0),
+    gpuShared,
     // A removed scope has no events file: nothing is left in it.
     populated: populated === undefined ? false : populated === 1,
   } satisfies RunMemory;

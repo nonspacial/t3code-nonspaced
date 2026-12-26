@@ -74,7 +74,7 @@ Some computers have no graphics card, only a GPU that uses the computer's memory
 
 - The floor is 10% of the computer's memory instead of 5%, because your desktop draws from the same memory as the GPU.
 - If the BIOS reserves a large part of the memory for the GPU, such as 96 of 128 GB, programs' GPU memory fills that part first. A reservation smaller than the most RAM the GPU may borrow isn't counted as room.
-- If an open would take the GPU past 90% of the most RAM it may borrow, T3 Code says GPU memory is short. Freeing other memory doesn't help then, so quit a program that uses the GPU.
+- If an open would take the GPU past 90% of the most RAM it may borrow, T3 Code says GPU memory is short. Freeing other memory doesn't help then, so quit a program, or cancel a heavy run, that uses the GPU.
 - The limit on what heavy runs take together doesn't cover their GPU memory.
 
 Settings › Hosted programs shows how much is reserved for the GPU and the most RAM it may borrow, where the driver says. It also tells you when an AMD driver doesn't say whether its GPU is integrated and T3 Code had to guess. A computer that has a graphics card as well as integrated graphics is checked like any other with a card.

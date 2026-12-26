@@ -833,6 +833,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       ...(row.state === "running" && memory.unreclaimable !== undefined
         ? { usedBytes: memory.unreclaimable }
         : {}),
+      ...(row.state === "running" && memory.gpuShared !== undefined
+        ? { gpuUsedBytes: memory.gpuShared }
+        : {}),
       ...(row.state === "running" && memory.peak !== undefined ? { peakBytes: memory.peak } : {}),
       since: iso(row.startedAt ?? row.askedAt),
       ...(row.startedAt !== null && durationMs !== undefined
@@ -865,6 +868,10 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       (total, row) => total + (readAtSnapshot(row) ? 0 : (row.gpuBudget ?? 0)),
       0,
     );
+    // A run's GPU use is read on a unified machine alone, so none counts against a card.
+    const gpuHeld =
+      gpuHolders.length > 0 ||
+      running.some((row) => (facts.byId.get(row.id)?.memory.gpuShared ?? 0) > 0);
     const room = facts.unified === undefined ? undefined : unifiedRoom(facts.unified);
     /** On a unified machine, the RAM that `gpuBytes` and what is unread take past a reservation. */
     const overflow = (gpuBytes: number) =>
@@ -886,7 +893,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         (running.length === 0 && programs.length === 0) || needed <= spareBytes,
       /** Why the GPU has no room for `gpu`, or nothing; as for memory, none of T3's on it fits. */
       gpuShort: (gpu: GpuNeed | undefined) => {
-        if (gpu === undefined || gpu.budgetBytes === 0 || gpuHolders.length === 0) return undefined;
+        if (gpu === undefined || gpu.budgetBytes === 0 || !gpuHeld) return undefined;
         const limit = room === undefined ? gpu.room : room.borrowable;
         if (limit === undefined) return undefined;
         const needed = room === undefined ? gpu.budgetBytes : overflowOf(gpu);

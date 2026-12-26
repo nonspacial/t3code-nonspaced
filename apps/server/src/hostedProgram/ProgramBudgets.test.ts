@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import type { HostedProgramGpu, HostedProgramProfile } from "@t3tools/contracts/hostedProgram";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -12,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
@@ -29,6 +31,8 @@ class FakeHost {
   readonly dead = new Set<number>();
   /** Its GPUs on a unified machine; none beside a graphics card. */
   unifiedGpus: Effect.Success<HeavyRunHost.HeavyRunHost["Service"]["unifiedGpus"]>;
+  /** What a heavy run holds; it runs until its test ends. */
+  runMemory: HeavyRunHost.RunMemory = {};
   service(): HeavyRunHost.HeavyRunHost["Service"] {
     return HeavyRunHost.HeavyRunHost.of({
       scopes: true,
@@ -39,10 +43,16 @@ class FakeHost {
       self: { pid: 1001, startTime: "boot" },
       isAlive: (process) => Effect.sync(() => !this.dead.has(process.pid)),
       isStopped: () => Effect.succeed(false),
-      readMemory: () => Effect.succeed({}),
+      readMemory: () => Effect.sync(() => this.runMemory),
       findScope: () => Effect.undefined,
       stopScope: () => Effect.succeed(true),
-      launch: () => Effect.die("no heavy runs launch in these tests"),
+      launch: () =>
+        Effect.succeed({
+          process: { pid: 5000, startTime: "boot" },
+          controlGroup: Effect.succeed("run"),
+          exitCode: Effect.never,
+          stop: Effect.void,
+        }),
     });
   }
 }
@@ -532,6 +542,35 @@ describe("ProgramBudgets", () => {
           yield* budgets.admit(open("d"), say).pipe(Effect.scoped, Effect.forkScoped);
           expect(yield* Queue.take(said)).toBe(
             "waiting for GPU memory: thread-9 (Blender (city.blend)) holds 2.0 GB of GPU memory",
+          );
+
+          // A render holding GPU memory is named beside it, by that share of its use.
+          yield* budgets.cancel("d");
+          host.runMemory = { populated: true, unreclaimable: 5 * GiB, gpuShared: 3 * GiB };
+          const started = yield* Deferred.make<void>();
+          yield* queue
+            .request({ holder: "thread-5", command: "render", args: [], budgetBytes: 5 * GiB })
+            .pipe(
+              Stream.runForEach(() => Deferred.succeed(started, undefined)),
+              Effect.forkScoped,
+            );
+          yield* Deferred.await(started);
+          expect(yield* budgets.reserve(open("e"))).toMatchObject({
+            short: "gpuMemory",
+            holders: [
+              {
+                kind: "heavyRun",
+                name: "render",
+                holder: "thread-5",
+                bytes: 5 * GiB,
+                gpuBytes: 3 * GiB,
+              },
+              { kind: "program", holder: "thread-9" },
+            ],
+          });
+          yield* budgets.admit(open("f"), say).pipe(Effect.scoped, Effect.forkScoped);
+          expect(yield* Queue.take(said)).toBe(
+            "waiting for GPU memory: thread-5 (render) holds 3.0 GB of GPU memory; thread-9 (Blender (city.blend)) holds 2.0 GB of GPU memory",
           );
         }),
       ),

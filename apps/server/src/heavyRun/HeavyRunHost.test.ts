@@ -81,17 +81,22 @@ describe("readRunMemory", () => {
           current: 2 * GiB,
           peak: 3 * GiB,
           unreclaimable: ram + 3 * GiB,
+          gpuShared: 3 * GiB,
           populated: true,
         });
         expect(asked.map((pids) => pids.toSorted())).toEqual([[10, 11, 12, 13]]);
         // An unknown reading leaves the RAM figure standing.
         shares.set(13, null);
-        expect((yield* read).unreclaimable).toBe(ram);
+        const unknown = yield* read;
+        expect(unknown.unreclaimable).toBe(ram);
+        expect(unknown.gpuShared).toBeUndefined();
         // A machine with a graphics card reads no GPU for a run.
         unified = false;
         asked.length = 0;
         shares.delete(13);
-        expect((yield* read).unreclaimable).toBe(ram);
+        const besideCard = yield* read;
+        expect(besideCard.unreclaimable).toBe(ram);
+        expect(besideCard.gpuShared).toBeUndefined();
         expect(asked).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

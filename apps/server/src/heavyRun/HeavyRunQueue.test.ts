@@ -2310,6 +2310,25 @@ describe("HeavyRunQueue on a unified-memory machine", () => {
         yield* hold.report({ usedBytes: GiB, gpuUsedBytes: 0 });
         machine.available = 100 * GiB;
         expect(yield* queue.reserveProgram(open("b", [1, 8]))).toEqual({ reserved: true });
+        yield* queue.unreserveProgram("b");
+
+        // 14 of 16 borrowed leaves 0.4 GB below 90%: only a run that holds some is waited for.
+        machine.unifiedGpus = apu(undefined, [16, 14]);
+        const render = yield* start(queue, job("A", "render", 15 * GiB));
+        expect(yield* render.next).toMatchObject({ type: "started" });
+        machine.run("render").memory = { populated: true, unreclaimable: 15 * GiB, gpuShared: 0 };
+        expect(yield* queue.reserveProgram(open("c", [1, 2]))).toEqual({ reserved: true });
+        yield* queue.unreserveProgram("c");
+        machine.run("render").memory = {
+          populated: true,
+          unreclaimable: 15 * GiB,
+          gpuShared: 14 * GiB,
+        };
+        expect(yield* queue.reserveProgram(open("d", [1, 2]))).toMatchObject({
+          reserved: false,
+          short: "gpuMemory",
+          holders: [{ holder: "A", usedBytes: 15 * GiB, gpuUsedBytes: 14 * GiB }],
+        });
       }),
     ),
   );

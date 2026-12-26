@@ -143,6 +143,7 @@ const runHolder = (run: HeavyRun): HostedProgramMemoryHolder => ({
   name: run.job,
   holder: run.holder,
   bytes: run.usedBytes ?? run.budgetBytes,
+  ...(run.gpuUsedBytes === undefined ? {} : { gpuBytes: run.gpuUsedBytes }),
 });
 
 /** With `unified`, the memory it holds counts its GPU memory, which is RAM there. */
@@ -157,10 +158,6 @@ const programHolder =
       (unified ? (program.gpuUsedBytes ?? program.gpuBudgetBytes ?? 0) : 0),
     ...(program.gpuUsedBytes === undefined ? {} : { gpuBytes: program.gpuUsedBytes }),
   });
-
-/** Programs holding GPU memory, which is what a GPU-short open waits for. */
-const gpuHolders = (programs: ReadonlyArray<HeavyRunProgram>, unified: boolean) =>
-  programs.filter((program) => (program.gpuUsedBytes ?? 0) > 0).map(programHolder(unified));
 
 /** An agent's words for who holds what: `thread-9 (Blender (city.blend)) holds 3.1 GB`. */
 const holdsText = (holders: ReadonlyArray<HostedProgramMemoryHolder>, gpu: boolean) =>
@@ -185,16 +182,16 @@ const roomiestCard = (cards: ReadonlyArray<HostedProgramGpu>) => {
   return rooms.length === 0 ? undefined : Math.max(...rooms);
 };
 
-/** Who holds what a refused open needs: GPU holders when only the GPU is short. */
+/** Who holds what an open needs: only those holding GPU memory when only the GPU is short. */
 const holdersOf = (
   short: "memory" | "gpuMemory",
   runs: ReadonlyArray<HeavyRun>,
   programs: ReadonlyArray<HeavyRunProgram>,
   unified: boolean,
 ) =>
-  short === "gpuMemory"
-    ? gpuHolders(programs, unified)
-    : [...runs.map(runHolder), ...programs.map(programHolder(unified))];
+  [...runs.map(runHolder), ...programs.map(programHolder(unified))].filter(
+    (holder) => short === "memory" || (holder.gpuBytes ?? 0) > 0,
+  );
 
 export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
   readonly procRoot: string;
