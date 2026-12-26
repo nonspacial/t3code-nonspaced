@@ -630,6 +630,7 @@ describe("GpuMemory", () => {
           expect(reads.filter((file) => file.endsWith("busy_percent"))).toEqual([]);
           // An APU beside a graphics card: the card's check stands.
           expect(yield* gpus.unified).toBeUndefined();
+          expect(yield* gpus.unifiedProcesses([1])).toBeUndefined();
         }),
       ),
   );
@@ -724,6 +725,109 @@ describe("GpuMemory", () => {
           expect(yield* gpus.unified).toBeUndefined();
           expect(yield* gpus.unified).toBeUndefined();
           expect(fake.smiCalls).toHaveLength(1);
+        }),
+      ),
+  );
+
+  it.effect(
+    "reads each process's GPU memory on a unified machine, reserved and shared, each client once",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const amd = yield* machine();
+          yield* amd.card("card0", "0000:c5:00.0", "amdgpu", {
+            "uma/carveout": "0\n",
+            mem_info_vram_total: `${4 * GiB}\n`,
+          });
+          const apu = "drm-driver:\tamdgpu\ndrm-pdev:\t0000:c5:00.0\n";
+          const client = [
+            `${apu}drm-client-id:\t7`,
+            "drm-total-vram:\t2097152 KiB",
+            "drm-resident-vram:\t1048576 KiB",
+            "drm-total-gtt:\t4194304 KiB",
+            "drm-resident-gtt:\t3145728 KiB",
+            "drm-resident-cpu:\t524288 KiB",
+            "drm-shared-gtt:\t1024 KiB",
+            "",
+          ].join("\n");
+          yield* amd.drmClient(700, 5, client);
+          yield* amd.drmClient(700, 6, client);
+          // An older amdgpu says drm-memory-*.
+          yield* amd.drmClient(
+            701,
+            4,
+            `${apu}drm-client-id:\t8\ndrm-memory-vram:\t1024 KiB\ndrm-memory-gtt:\t4096 KiB\ndrm-memory-cpu:\t0 KiB\n`,
+          );
+          yield* amd.drmClient(702, 4, `${apu}drm-client-id:\t9\ndrm-resident-gtt:\t1024 KiB\n`);
+          yield* amd.unreadableFdinfo(702, 4);
+          yield* amd.drmClient(703, 4, `${apu}drm-client-id:\t10\ndrm-engine-gfx:\t100 ns\n`);
+          yield* amd.otherFile(704, 3);
+          expect(yield* (yield* amd.gpus()).unifiedProcesses([700, 701, 702, 703, 704])).toEqual(
+            new Map([
+              [700, { reservedBytes: 1 * GiB, sharedBytes: 3 * GiB + 512 * MiB }],
+              [701, { reservedBytes: 1 * MiB, sharedBytes: 4 * MiB }],
+              [702, null],
+              [703, null],
+            ]),
+          );
+          expect(amd.smiCalls).toEqual([]);
+
+          const xe = yield* machine();
+          yield* xe.card("card0", "0000:00:02.0", "xe");
+          yield* xe.drmClient(
+            710,
+            5,
+            "drm-driver:\txe\ndrm-pdev:\t0000:00:02.0\ndrm-client-id:\t1\ndrm-total-system:\t600 MiB\ndrm-resident-system:\t500 MiB\ndrm-total-gtt:\t64 MiB\ndrm-total-stolen:\t8 MiB\ndrm-cycles-rcs:\t28257900\ndrm-total-cycles-rcs:\t7655183225\n",
+          );
+          expect(yield* (yield* xe.gpus()).unifiedProcesses([710])).toEqual(
+            new Map([[710, { reservedBytes: 0, sharedBytes: 572 * MiB }]]),
+          );
+
+          const i915 = yield* machine();
+          yield* i915.card("card0", "0000:00:02.0", "i915");
+          yield* i915.drmClient(
+            720,
+            5,
+            "drm-driver:\ti915\ndrm-pdev:\t0000:00:02.0\ndrm-client-id:\t1\ndrm-resident-system0:\t400 MiB\ndrm-total-stolen-system0:\t32 MiB\n",
+          );
+          expect(yield* (yield* i915.gpus()).unifiedProcesses([720])).toEqual(
+            new Map([[720, { reservedBytes: 0, sharedBytes: 432 * MiB }]]),
+          );
+
+          // A DGX Spark: nvidia-smi's figure is all shared, and one it can't give is unknown.
+          let pidsAnswer: string | undefined = [
+            "Attached GPUs : 1",
+            "GPU 0000000F:01:00.0",
+            "    Process ID : 800",
+            "        Used GPU Memory : 1271 MiB",
+            "    Process ID : 801",
+            "        Used GPU Memory : N/A",
+            "",
+          ].join("\n");
+          const spark = yield* machine({
+            nvidiaSmi: (args) =>
+              args.includes(CARDS)
+                ? "NVIDIA GB10, [N/A], [N/A]\n"
+                : args.join(" ") === PIDS.join(" ")
+                  ? pidsAnswer
+                  : undefined,
+          });
+          yield* spark.nvidiaDriver;
+          yield* spark.card("card0", "000f:01:00.0", "nvidia");
+          const sparkGpus = yield* spark.gpus();
+          expect(yield* sparkGpus.unifiedProcesses([800, 801, 5])).toEqual(
+            new Map([
+              [800, { reservedBytes: 0, sharedBytes: 1271 * MiB }],
+              [801, null],
+            ]),
+          );
+          pidsAnswer = undefined;
+          expect(yield* sparkGpus.unifiedProcesses([800, 5])).toEqual(
+            new Map([
+              [800, null],
+              [5, null],
+            ]),
+          );
         }),
       ),
   );

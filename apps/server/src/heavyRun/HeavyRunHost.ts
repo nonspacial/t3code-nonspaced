@@ -16,6 +16,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as GpuMemory from "../hostedProgram/gpuMemory.ts";
 import { agentSliceMemoryLimits } from "../process/agentScope.ts";
 
 /** A process, told apart from a later one that reuses its pid. */
@@ -159,6 +160,58 @@ const parseCounter = (text: string) => {
 };
 
 /**
+ * A run's memory, from its cgroup under `cgroupRoot`. On a unified machine its unreclaimable use
+ * also holds the GPU buffers in system memory of every process in the cgroup and those under it,
+ * which the kernel doesn't charge there; a GPU reading that can't be had leaves the cgroup's.
+ */
+export const readRunMemory = Effect.fn("HeavyRunHost.readRunMemory")(function* (
+  cgroupRoot: string,
+  controlGroup: string,
+  gpus: Pick<GpuMemory.GpuMemory["Service"], "unified" | "unifiedProcesses">,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const group = path.join(cgroupRoot, controlGroup);
+  const readFile = (file: string) =>
+    fileSystem.readFileString(path.join(group, file)).pipe(Effect.orElseSucceed(() => undefined));
+  const sharedGpuBytes = Effect.gen(function* () {
+    const entries = yield* fileSystem
+      .readDirectory(group, { recursive: true })
+      .pipe(Effect.orElseSucceed(() => []));
+    const procs = yield* Effect.forEach(
+      entries.filter((entry) => path.basename(entry) === "cgroup.procs"),
+      readFile,
+    );
+    const pids = procs.flatMap((text) =>
+      (text ?? "").split("\n").flatMap((line) => (/^\d+$/.test(line) ? [Number(line)] : [])),
+    );
+    const shares = [...((yield* gpus.unifiedProcesses(pids))?.values() ?? [null])];
+    return shares.includes(null)
+      ? undefined
+      : shares.reduce((sum, share) => sum + (share?.sharedBytes ?? 0), 0);
+  });
+  const stat = yield* readFile("memory.stat");
+  const events = yield* readFile("cgroup.events");
+  const current = yield* readFile("memory.current");
+  const peak = yield* readFile("memory.peak");
+  const anon = stat === undefined ? undefined : parseStat(stat, "anon");
+  const shmem = stat === undefined ? undefined : parseStat(stat, "shmem");
+  const populated = events === undefined ? undefined : parseStat(events, "populated");
+  const charged = anon === undefined ? undefined : anon + (shmem ?? 0);
+  const gpuShared =
+    charged === undefined || (yield* gpus.unified) === undefined
+      ? undefined
+      : yield* sharedGpuBytes;
+  return {
+    current: current === undefined ? undefined : parseCounter(current),
+    peak: peak === undefined ? undefined : parseCounter(peak),
+    unreclaimable: charged === undefined ? undefined : charged + (gpuShared ?? 0),
+    // A removed scope has no events file: nothing is left in it.
+    populated: populated === undefined ? false : populated === 1,
+  } satisfies RunMemory;
+});
+
+/**
  * A command started directly, outside any scope: on Windows a `.cmd` or `.bat` runs only
  * through cmd.exe, which spawning it by name doesn't do.
  */
@@ -198,6 +251,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const gpus = yield* GpuMemory.GpuMemory;
   const platform = yield* HostProcess.Platform;
   const hostEnvironment = yield* HostProcess.Environment;
   const linux = platform === "linux";
@@ -339,12 +393,6 @@ const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => false),
         )
       : Effect.succeed(false);
-
-  const readCounter = (controlGroup: string, file: string) =>
-    fileSystem.readFileString(path.join("/sys/fs/cgroup", controlGroup, file)).pipe(
-      Effect.map(parseCounter),
-      Effect.orElseSucceed(() => undefined),
-    );
 
   const scopeControlGroup = (systemctl: string, unit: string) =>
     spawner
@@ -528,22 +576,10 @@ const make = Effect.gen(function* () {
     isAlive,
     isStopped,
     readMemory: Effect.fn("HeavyRunHost.readMemory")(function* (controlGroup: string) {
-      const readFile = (file: string) =>
-        fileSystem
-          .readFileString(path.join("/sys/fs/cgroup", controlGroup, file))
-          .pipe(Effect.orElseSucceed(() => undefined));
-      const stat = yield* readFile("memory.stat");
-      const events = yield* readFile("cgroup.events");
-      const anon = stat === undefined ? undefined : parseStat(stat, "anon");
-      const shmem = stat === undefined ? undefined : parseStat(stat, "shmem");
-      const populated = events === undefined ? undefined : parseStat(events, "populated");
-      return {
-        current: yield* readCounter(controlGroup, "memory.current"),
-        peak: yield* readCounter(controlGroup, "memory.peak"),
-        unreclaimable: anon === undefined ? undefined : anon + (shmem ?? 0),
-        // A removed scope has no events file: nothing is left in it.
-        populated: populated === undefined ? false : populated === 1,
-      };
+      return yield* readRunMemory("/sys/fs/cgroup", controlGroup, gpus).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
     }),
     stopScope,
     findScope,
@@ -551,4 +587,5 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(HeavyRunHost, make);
+// The same GPU reader as the server's, memoized by reference.
+export const layer = Layer.effect(HeavyRunHost, make).pipe(Layer.provide(GpuMemory.layer));

@@ -40,8 +40,21 @@ export class GpuMemory extends Context.Service<
     readonly unified: Effect.Effect<
       ReadonlyArray<Pick<HostedProgramGpu, "reserved" | "borrowable">> | undefined
     >;
+    /**
+     * On a unified machine, what each asked process holds of its GPUs, from one reading; null
+     * where it can't be read. Nothing on any other machine, without reading a GPU.
+     */
+    readonly unifiedProcesses: (
+      pids: ReadonlyArray<number>,
+    ) => Effect.Effect<ReadonlyMap<number, GpuShare | null> | undefined>;
   }
 >()("t3/hostedProgram/gpuMemory") {}
+
+/** A process's GPU memory on a unified machine: in the GPU's reservation, and in system memory. */
+export interface GpuShare {
+  readonly reservedBytes: number;
+  readonly sharedBytes: number;
+}
 
 export interface GpuLoadCard {
   readonly name: string;
@@ -92,23 +105,45 @@ const sizeOf = (value: string) => {
   return match === null ? undefined : Number(match[1]) * UNITS[match[2] ?? ""]!;
 };
 
+// The memory regions amdgpu, i915 and xe name. xe's `drm-total-cycles-*` counts clock cycles.
+const REGION = "(?:vram|local|gtt|cpu|system|stolen-system|stolen-local|stolen)\\d*";
+
 /**
- * A client's dedicated memory: amdgpu's `vram`, i915's `localN`, xe's `vramN`. Resident when the
- * driver says, else amdgpu's older `drm-memory-*`, else everything it allocated there. Null with
- * no such counter or one that can't be read: unknown, never none.
+ * A client's memory in each region it names: resident when the driver says, else amdgpu's older
+ * `drm-memory-*`, else everything it allocated there; null for a size that can't be read.
  */
-const dedicatedBytes = (fields: ReadonlyMap<string, string>) => {
+const regionSizes = (fields: ReadonlyMap<string, string>) => {
   const byRegion = new Map<string, number | null>();
   for (const kind of ["resident", "memory", "total"]) {
     for (const [key, value] of fields) {
-      const region = new RegExp(`^drm-${kind}-((?:vram|local)\\d*)$`).exec(key)?.[1];
+      const region = new RegExp(`^drm-${kind}-(${REGION})$`).exec(key)?.[1];
       if (region === undefined || (byRegion.get(region) ?? null) !== null) continue;
       byRegion.set(region, sizeOf(value) ?? null);
     }
   }
-  const sizes = [...byRegion.values()];
+  return byRegion;
+};
+
+/** The sum of `regions`' sizes; null with none, or one that can't be read: unknown, never none. */
+const sumOf = (regions: ReadonlyArray<readonly [string, number | null]>) => {
+  const sizes = regions.map(([, bytes]) => bytes);
   if (sizes.length === 0 || sizes.includes(null)) return null;
   return sizes.reduce<number>((sum, bytes) => sum + (bytes ?? 0), 0);
+};
+
+/** A client's dedicated memory: amdgpu's `vram`, i915's `localN`, xe's `vramN`. */
+const dedicatedBytes = (fields: ReadonlyMap<string, string>) =>
+  sumOf([...regionSizes(fields)].filter(([region]) => /^(?:vram|local)\d*$/.test(region)));
+
+/** An integrated GPU's client: its `vram` is the GPU's reservation, the rest system memory. */
+const shareOf = (fields: ReadonlyMap<string, string>): GpuShare | null => {
+  const regions = [...regionSizes(fields)];
+  if (sumOf(regions) === null) return null;
+  const reserved = ([region]: readonly [string, number | null]) => /^vram\d*$/.test(region);
+  return {
+    reservedBytes: sumOf(regions.filter(reserved)) ?? 0,
+    sharedBytes: sumOf(regions.filter((region) => !reserved(region))) ?? 0,
+  };
 };
 
 interface DrmCard {
@@ -392,10 +427,15 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
     }
   });
 
-  // Discrete cards whose processes fdinfo reads, by PCI address.
+  // Discrete cards whose processes fdinfo reads, by PCI address, and integrated GPUs likewise.
   const counted = new Map(
     others
       .filter(({ kind }) => kind?.integrated === false)
+      .map(({ card }) => [card.pdev, card] as const),
+  );
+  const integrated = new Map(
+    others
+      .filter(({ kind }) => kind?.integrated === true)
       .map(({ card }) => [card.pdev, card] as const),
   );
 
@@ -427,6 +467,42 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
     return clients.filter((client) => client !== undefined && client !== null);
   });
 
+  /** Each process's DRM clients on `on`'s GPUs, files of one client counted once. */
+  const clientsOn = Effect.fnUntraced(function* (
+    pids: ReadonlyArray<number>,
+    on: ReadonlyMap<string, DrmCard>,
+  ) {
+    const seen = new Set<string>();
+    const clientsByPid = yield* Effect.forEach(
+      pids,
+      (pid) => drmClientsOf(pid).pipe(Effect.map((clients) => ({ pid, clients }))),
+      { concurrency: 8 },
+    );
+    return clientsByPid.map(({ pid, clients }) => ({
+      pid,
+      clients:
+        clients === null
+          ? null
+          : clients.filter((client) => {
+              const pdev = client.get("drm-pdev");
+              if (pdev === undefined || !on.has(pdev)) return false;
+              const id = `${pdev}#${client.get("drm-client-id") ?? `${pid}`}`;
+              if (seen.has(id)) return false;
+              seen.add(id);
+              return true;
+            }),
+    }));
+  });
+
+  /** nvidia-smi's listing of every process; empty while its cards sleep, none when it fails. */
+  const nvidiaProcesses = Effect.gen(function* () {
+    if (yield* nvidiaAsleep) return new Map<number, number | null>();
+    return yield* settings.nvidiaSmi(PROCESSES).pipe(
+      Effect.map(processMemory),
+      Effect.orElseSucceed(() => undefined),
+    );
+  });
+
   const processes: GpuMemory["Service"]["processes"] = Effect.fn("GpuMemory.processes")(
     function* (pids) {
       const asked = new Set(pids);
@@ -435,14 +511,7 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
         const before = byPid.get(pid);
         byPid.set(pid, bytes === null || before === null ? null : (before ?? 0) + bytes);
       };
-      const listed = !nvidia
-        ? undefined
-        : (yield* nvidiaAsleep)
-          ? new Map<number, number | null>()
-          : yield* settings.nvidiaSmi(PROCESSES).pipe(
-              Effect.map(processMemory),
-              Effect.orElseSucceed(() => undefined),
-            );
+      const listed = nvidia ? yield* nvidiaProcesses : undefined;
       // An NVIDIA GPU nvidia-smi can't read leaves every program's GPU use unknown.
       if (nvidia && listed === undefined) {
         yield* Effect.logDebug("nvidia-smi listed no processes; their GPU memory is unknown");
@@ -452,26 +521,9 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
         if (asked.has(pid)) add(pid, used);
       }
       if (counted.size > 0) {
-        const seen = new Set<string>();
-        const clientsByPid = yield* Effect.forEach(
-          pids,
-          (pid) => drmClientsOf(pid).pipe(Effect.map((clients) => ({ pid, clients }))),
-          { concurrency: 8 },
-        );
-        for (const { pid, clients } of clientsByPid) {
-          if (clients === null) {
-            add(pid, null);
-            continue;
-          }
-          for (const client of clients) {
-            const pdev = client.get("drm-pdev");
-            if (pdev === undefined || !counted.has(pdev)) continue;
-            // Files sharing one client hold its memory once.
-            const id = `${pdev}#${client.get("drm-client-id") ?? `${pid}`}`;
-            if (seen.has(id)) continue;
-            seen.add(id);
-            add(pid, dedicatedBytes(client));
-          }
+        for (const { pid, clients } of yield* clientsOn(pids, counted)) {
+          if (clients === null) add(pid, null);
+          for (const client of clients ?? []) add(pid, dedicatedBytes(client));
         }
       }
       return nvidia || counted.size > 0 ? byPid : undefined;
@@ -613,16 +665,55 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       : { cards, omitted };
   }).pipe(Effect.withSpan("GpuMemory.load"));
 
-  const unified: GpuMemory["Service"]["unified"] = Effect.gen(function* () {
-    if (others.some(({ kind }) => kind?.integrated !== true)) return undefined;
+  const isUnified = Effect.gen(function* () {
+    if (others.some(({ kind }) => kind?.integrated !== true)) return false;
     if (nvidia && nvidiaIntegrated === undefined && !(yield* nvidiaAsleep)) yield* nvidiaCards;
-    if (nvidia ? nvidiaIntegrated !== true : others.length === 0) return undefined;
+    return nvidia ? nvidiaIntegrated === true : others.length > 0;
+  });
+
+  const unified: GpuMemory["Service"]["unified"] = Effect.gen(function* () {
+    if (!(yield* isUnified)) return undefined;
     return (yield* Effect.forEach(others, ({ card }) =>
       card.driver === "amdgpu" ? amdParts(card) : Effect.succeed({}),
     )).filter((parts) => Object.keys(parts).length > 0);
   }).pipe(Effect.withSpan("GpuMemory.unified"));
 
-  return GpuMemory.of({ processes, cards, load, unified });
+  const unifiedProcesses: GpuMemory["Service"]["unifiedProcesses"] = Effect.fn(
+    "GpuMemory.unifiedProcesses",
+  )(function* (pids) {
+    if (!(yield* isUnified)) return undefined;
+    const byPid = new Map<number, GpuShare | null>();
+    const add = (pid: number, share: GpuShare | null) => {
+      const before = byPid.get(pid);
+      byPid.set(
+        pid,
+        share === null || before === null
+          ? null
+          : {
+              reservedBytes: (before?.reservedBytes ?? 0) + share.reservedBytes,
+              sharedBytes: (before?.sharedBytes ?? 0) + share.sharedBytes,
+            },
+      );
+    };
+    if (nvidia) {
+      const asked = new Set(pids);
+      // An integrated NVIDIA GPU has no memory of its own; nvidia-smi failing leaves all unknown.
+      const listed = (yield* nvidiaProcesses) ?? pids.map((pid) => [pid, null] as const);
+      for (const [pid, used] of listed) {
+        if (asked.has(pid))
+          add(pid, used === null ? null : { reservedBytes: 0, sharedBytes: used });
+      }
+    }
+    if (integrated.size > 0) {
+      for (const { pid, clients } of yield* clientsOn(pids, integrated)) {
+        if (clients === null) add(pid, null);
+        for (const client of clients ?? []) add(pid, shareOf(client));
+      }
+    }
+    return byPid;
+  });
+
+  return GpuMemory.of({ processes, cards, load, unified, unifiedProcesses });
 });
 
 /** The machine's own /proc and /sys, and its nvidia-smi. */

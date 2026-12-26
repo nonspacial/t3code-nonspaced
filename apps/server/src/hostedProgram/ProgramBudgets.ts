@@ -371,7 +371,17 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
     );
     const sampled = trees.filter((tree) => tree !== undefined);
     if (sampled.length === 0) return;
-    const gpu = yield* gpus.processes(sampled.flatMap((tree) => tree.pids));
+    const allPids = sampled.flatMap((tree) => tree.pids);
+    const shares = yield* gpus.unifiedProcesses(allPids);
+    const gpu =
+      shares === undefined
+        ? yield* gpus.processes(allPids)
+        : new Map(
+            [...shares].map(([pid, share]) => [
+              pid,
+              share === null ? null : share.reservedBytes + share.sharedBytes,
+            ]),
+          );
     for (const { entry, pids, memoryBytes } of sampled) {
       // One process the driver can't measure makes the program's use unknown, never smaller.
       // Unlisted is none; listed as null is unknown.

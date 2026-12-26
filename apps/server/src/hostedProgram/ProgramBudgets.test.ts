@@ -57,6 +57,8 @@ class FakeGpus {
     },
   ];
   byPid = new Map<number, number | null>();
+  /** On a unified machine, what each process holds there. */
+  shares: Map<number, GpuMemory.GpuShare | null> | undefined;
   readings = 0;
   service(): GpuMemory.GpuMemory["Service"] {
     return GpuMemory.GpuMemory.of({
@@ -67,8 +69,14 @@ class FakeGpus {
         }),
       cards: Effect.sync(() => this.cards),
       load: Effect.die("not used"),
-      // A machine with a graphics card.
-      unified: Effect.undefined,
+      // A machine with a graphics card, unless shares are given.
+      unified: Effect.sync(() => (this.shares === undefined ? undefined : [])),
+      unifiedProcesses: (pids) =>
+        Effect.sync(() =>
+          this.shares === undefined
+            ? undefined
+            : new Map([...this.shares].filter(([pid]) => pids.includes(pid))),
+        ),
     });
   }
 }
@@ -220,6 +228,39 @@ describe("ProgramBudgets", () => {
             gpuMemoryBytes: 800 * MiB,
             measured: true,
           });
+        }),
+      ),
+  );
+
+  it.effect(
+    "on a unified machine, counts a program's reserved and shared GPU memory, learned as its GPU peak",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const { budgets, process, gpus, track } = yield* setup();
+          yield* process(100, [101], 1024 * 1024);
+          yield* process(101, [], 1024 * 1024);
+          gpus.shares = new Map([
+            [100, { reservedBytes: 0, sharedBytes: 512 * MiB }],
+            [101, { reservedBytes: 1 * GiB, sharedBytes: 2 * GiB }],
+          ]);
+          const first = yield* track("td-1", TOUCHDESIGNER, 100, "thread-1", "/w/city.toe");
+          expect(yield* Queue.take(first.samples)).toEqual({
+            memoryBytes: 2 * GiB,
+            gpuMemoryBytes: 3 * GiB + 512 * MiB,
+          });
+          yield* Scope.close(first.scope, Exit.void);
+          expect(yield* budgets.budgetOf(TOUCHDESIGNER, "/w/city.toe")).toEqual({
+            memoryBytes: 2 * GiB,
+            gpuMemoryBytes: 3 * GiB + 512 * MiB,
+            measured: true,
+          });
+          // One process that can't be read leaves the program's figure unknown.
+          gpus.shares.set(101, null);
+          const second = yield* track("td-2", TOUCHDESIGNER, 100);
+          yield* TestClock.adjust("5 seconds");
+          expect((yield* Queue.take(second.samples)).gpuMemoryBytes).toBeUndefined();
+          expect(gpus.readings).toBe(0);
         }),
       ),
   );
