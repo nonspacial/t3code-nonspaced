@@ -2218,27 +2218,27 @@ describe("HeavyRunQueue on a unified-memory machine", () => {
 
   // 40 GB free less the 20 GB floor leaves 20 GB, beside a program already read. `first` is an
   // open reserved just before, so not in any reading yet.
-  // 90% of 100 less 80 used leaves 10 GB of that reservation; 90% of 10 less 2 used, 7 GB to borrow.
+  // 100 less 80 used leaves 20 GB of that reservation; 90% of 10 less 2 used, 7 GB to borrow.
   it.effect.each([
     { what: "RAM and GPU together, to the floor", gpus: [], second: [12, 8], short: undefined },
     { what: "RAM and GPU together, past it", gpus: [], second: [12, 9], short: "memory" },
     { what: "a first's GPU share", gpus: [], first: [5, 3], second: [8, 4], short: undefined },
     { what: "past a first's share", gpus: [], first: [5, 3], second: [8, 5], short: "memory" },
-    { what: "inside a reservation", gpus: apu([100, 80], [16, 0]), second: [20, 10] },
-    { what: "1 GB beyond it", gpus: apu([100, 80], [16, 0]), second: [19, 11] },
-    { what: "1 GB too many", gpus: apu([100, 80], [16, 0]), second: [20, 11], short: "memory" },
-    // 6 + 6 is 2 GB past the 10, so 17 + 2 beside the first's 1.
-    { what: "its rest", gpus: apu([100, 80], [16, 0]), first: [1, 6], second: [17, 6] },
+    { what: "inside a reservation", gpus: apu([96, 80], [16, 0]), second: [20, 12] },
+    { what: "1 GB beyond it", gpus: apu([100, 80], [16, 0]), second: [19, 21] },
+    { what: "1 GB too many", gpus: apu([100, 80], [16, 0]), second: [20, 21], short: "memory" },
+    // 16 + 6 is 2 GB past the 20, so 17 + 2 beside the first's 1.
+    { what: "its rest", gpus: apu([100, 80], [16, 0]), first: [1, 16], second: [17, 6] },
     {
       what: "past its rest",
       gpus: apu([100, 80], [16, 0]),
-      first: [1, 6],
+      first: [1, 16],
       second: [18, 6],
       short: "memory",
     },
-    { what: "one as large as the limit", gpus: apu([10, 0], [10, 0]), second: [20, 9] },
+    { what: "one as large as the limit", gpus: apu([10, 0], [10, 0]), second: [20, 10] },
     { what: "a small reservation", gpus: apu([4, 0], [62, 0]), second: [16, 5], short: "memory" },
-    { what: "a reservation with no limit", gpus: apu([100, 80], undefined), second: [20, 10] },
+    { what: "a reservation with no limit", gpus: apu([100, 80], undefined), second: [20, 20] },
     {
       what: "a reservation of unknown use",
       gpus: apu([100], [16, 0]),
@@ -2254,11 +2254,11 @@ describe("HeavyRunQueue on a unified-memory machine", () => {
       second: [1, 5],
       short: "gpuMemory",
     },
-    { what: "the reservation, then the limit", gpus: apu([100, 80], [10, 2]), second: [1, 17] },
+    { what: "the reservation, then the limit", gpus: apu([100, 80], [10, 2]), second: [1, 27] },
     {
       what: "past both",
       gpus: apu([100, 80], [10, 2]),
-      second: [1, 18],
+      second: [1, 28],
       short: "gpuMemory",
     },
     {

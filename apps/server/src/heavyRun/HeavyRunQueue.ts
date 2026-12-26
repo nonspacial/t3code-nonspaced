@@ -383,20 +383,22 @@ type UnifiedGpus = Effect.Success<HeavyRunHost.HeavyRunHost["Service"]["unifiedG
 const defaultFloorBytes = (totalBytes: number, unified: UnifiedGpus) =>
   Math.round(totalBytes * (unified === undefined ? 0.05 : 0.1));
 
-/** The most room below 90% of one of `parts`; nothing where no size and use are known. */
+/** The most room below `share` of one of `parts`; nothing where no size and use are known. */
 const roomiest = (
   parts: ReadonlyArray<NonNullable<UnifiedGpus>[number]["reserved" | "borrowable"]>,
+  share: number,
 ) => {
   const rooms = parts.flatMap((part) =>
     part?.usedBytes === undefined
       ? []
-      : [Math.max(0, Math.floor(part.totalBytes * GPU_SHARE) - part.usedBytes)],
+      : [Math.max(0, Math.floor(part.totalBytes * share) - part.usedBytes)],
   );
   return rooms.length === 0 ? undefined : Math.max(...rooms);
 };
 
 /**
- * A unified machine's room for GPU memory: in reservations, and in RAM the driver lets it borrow.
+ * A unified machine's room for GPU memory: all that is free of a reservation, and below 90% of
+ * the RAM the driver lets it borrow.
  * A driver prefers a reservation only when it is at least as large as what it may borrow.
  */
 const unifiedRoom = (gpus: NonNullable<UnifiedGpus>) => ({
@@ -405,8 +407,12 @@ const unifiedRoom = (gpus: NonNullable<UnifiedGpus>) => ({
       gpus
         .filter((gpu) => (gpu.reserved?.totalBytes ?? 0) >= (gpu.borrowable?.totalBytes ?? 0))
         .map((gpu) => gpu.reserved),
+      1,
     ) ?? 0,
-  borrowable: roomiest(gpus.map((gpu) => gpu.borrowable)),
+  borrowable: roomiest(
+    gpus.map((gpu) => gpu.borrowable),
+    GPU_SHARE,
+  ),
 });
 
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
