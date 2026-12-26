@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
 import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-program-environment";
-import { launchText, profileInstalled } from "@t3tools/client-runtime/state/hosted-programs";
+import {
+  launchText,
+  profileInstalled,
+  unifiedMemory,
+} from "@t3tools/client-runtime/state/hosted-programs";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -9,6 +13,7 @@ import {
   FREECAD_PROFILE_ID,
   HostedProgramProfileDraft,
   HostedProgramProfileOverride,
+  type HostedProgramGpuMemoryPart,
   type HostedProgramListing,
   type HostedProgramProfile,
   hostedProgramAllowsAgents,
@@ -214,6 +219,7 @@ export function SettingsHostedProgramsRouteScreen({
                 ))}
               </SettingsSection>
             )}
+            {memory && unifiedMemory(memory) ? <SharedGpuMemory gpus={memory.gpus} /> : null}
           </>
         )}
       </ScreenScrollView>
@@ -294,7 +300,13 @@ const budgetText = (listing: HostedProgramListing, report: MemoryReport | null, 
   );
   const memory = learned?.memoryBytes ?? listing.profile.resources?.expectedMemory;
   const gpu = learned?.gpuMemoryBytes ?? listing.profile.resources?.expectedGpuMemory;
-  if (memory === undefined && gpu === undefined) return gt`Not measured yet`;
+  const pool =
+    report !== null && unifiedMemory(report)
+      ? gt`The GPU shares this computer's memory, so RAM and GPU memory come out of one pool.`
+      : null;
+  if (memory === undefined && gpu === undefined) {
+    return [gt`Not measured yet`, pool].filter((part) => part !== null).join("\n");
+  }
   const parts = [
     memory === undefined
       ? null
@@ -306,9 +318,55 @@ const budgetText = (listing: HostedProgramListing, report: MemoryReport | null, 
       : learned !== undefined
         ? gt`Budgets ${{ size: formatBytes(gpu) }} of GPU memory, learned from its runs`
         : gt`Expects about ${{ size: formatBytes(gpu) }} of GPU memory`,
+    pool,
   ];
   return parts.filter((part) => part !== null).join("\n");
 };
+
+const usedOfText = (part: HostedProgramGpuMemoryPart, gt: GT) =>
+  part.usedBytes === undefined
+    ? formatBytes(part.totalBytes)
+    : gt`${{ used: formatBytes(part.usedBytes) }} of ${{ total: formatBytes(part.totalBytes) }} used`;
+
+/** A unified machine's GPUs, and what each draws on where its driver says, as web lists them. */
+function SharedGpuMemory(props: { readonly gpus: MemoryReport["gpus"] }) {
+  const gt = useGT();
+  return (
+    <SettingsSection title={gt({ context: "heading, memory on graphics cards" })`GPU memory`}>
+      {props.gpus.map((gpu) => (
+        <View key={gpu.name} className="gap-3 px-4 py-3">
+          <View className="gap-1">
+            <Text className="text-sm">{gpu.name}</Text>
+            <Text className="text-xs text-foreground-muted">
+              {gt`Integrated: shares the computer's memory`}
+            </Text>
+          </View>
+          {gpu.reserved === undefined ? null : (
+            <Fact label={gt`Reserved for the GPU`}>
+              <Text className="text-sm">{usedOfText(gpu.reserved, gt)}</Text>
+            </Fact>
+          )}
+          {gpu.borrowable === undefined ? null : (
+            <Fact label={gt`Most RAM it may borrow`}>
+              <Text className="text-sm">{usedOfText(gpu.borrowable, gt)}</Text>
+            </Fact>
+          )}
+          {/* The one reason an integrated GPU can have. */}
+          {gpu.unreadable === "nvidiaSmiFailed" ? (
+            <Text className="text-xs text-warning-foreground">
+              {gt`nvidia-smi didn't answer, so only system memory counts.`}
+            </Text>
+          ) : null}
+          {gpu.note === undefined ? null : (
+            <Text className="text-xs text-foreground-muted">
+              {gt`This GPU's driver doesn't say whether it's integrated, so T3 Code goes by its own memory. With under 2 GB it counts as integrated, with more as a separate card.`}
+            </Text>
+          )}
+        </View>
+      ))}
+    </SettingsSection>
+  );
+}
 
 /** A row's second line: every column of web's table, one after another. */
 const profileSummary = (

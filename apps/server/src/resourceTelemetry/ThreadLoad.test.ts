@@ -35,6 +35,7 @@ const idleQueue = (stateDir: string) =>
           insideHeavyRun: false,
           totalMemory: 16 * GiB,
           availableMemory: Effect.succeed(4 * GiB),
+          unifiedGpus: Effect.undefined,
           self: { pid: 1001, startTime: "boot" },
           isAlive: () => Effect.succeed(true),
           isStopped: () => Effect.succeed(false),

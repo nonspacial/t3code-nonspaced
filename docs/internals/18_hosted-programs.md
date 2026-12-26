@@ -338,15 +338,16 @@ A shared program counts once.
 
 Admission counts open programs and running runs at their actual use, which MemAvailable and the
 card's reading already exclude; room they may grow into is not held back (the owner's call, after
-reserves for growth kept opens waiting with gigabytes free). The only margins are the 5% RAM floor
-and the 90%-of-card GPU cap. One not read yet (an admitted open, a reservation, a launch before its
-first sample) counts at its whole budget instead, so two decisions back to back can't both take the
-room it is about to fill. Once read, a program's later unknown GPU reading (N/A from the driver)
-counts nothing beyond the card's own reading, which already holds its use. A program's open that
-fits is never held back by a heavy run's age; age orders heavy runs among themselves. A reading
-taken while a program is still loading its file counts low, and nothing covers that. An open needs
-its file's measured peaks with no margin added, else the profile's seed, as a heavy run needs its
-job's.
+reserves for growth kept opens waiting with gigabytes free). The only margins are the RAM floor (5%,
+or 10% on a unified machine, whose desktop draws from the same pool) and the 90% cap on a card or on
+what an integrated GPU may borrow. One not read yet (an admitted open, a reservation, a launch
+before its first sample) counts at its whole budget instead, so two decisions back to back can't
+both take the room it is about to fill. Once read, a program's later unknown GPU reading (N/A from
+the driver) counts nothing beyond the card's own reading, which already holds its use. A program's
+open that fits is never held back by a heavy run's age; age orders heavy runs among themselves. A
+reading taken while a program is still loading its file counts low, and nothing covers that. An open
+needs its file's measured peaks with no margin added, else the profile's seed, as a heavy run needs
+its job's.
 
 An agent's open waits in the queue and, once admitted, the program's hold takes the row over under
 the same id, so it counts once with no gap. An open admitted after its call answered checks again
@@ -359,9 +360,23 @@ refused.
 GPU memory is a second budget, against the roomiest card, since a program's card isn't known. NVIDIA
 is read through `nvidia-smi`, which lists graphics clients as well as compute ones, not NVML through
 FFI, whose wrong struct layout would crash the server; a failed or partial reading is unknown, never
-zero. AMD and Intel use DRM fdinfo with card totals from sysfs. An integrated GPU is system memory;
-amdgpu tells an unprivileged reader nothing of being an APU, so a card with little memory of its own
-counts as integrated. Only NVIDIA is proven on hardware.
+zero. AMD and Intel use DRM fdinfo with card totals from sysfs.
+
+A machine is unified when it has a GPU and all are integrated, since beside a card a program may be
+on either; a GPU T3 can't classify counts as a card. There the GPU need, less the free part of a
+large reservation, counts against RAM. The kernel charges GPU buffers to no cgroup, so a heavy run's
+are read per process and added to its cgroup's use, and the heavy-run slice's limit doesn't cover
+them. Memory a program lends the GPU can be in both its figures, which overestimates, the safe
+direction. A reservation smaller than the borrowing limit, or beside an unknown one, is ignored,
+because amdgpu prefers its reservation only when that is at least as large. Only the borrowing limit
+reads as short of GPU memory: every other shortfall is RAM, and freeing RAM wouldn't raise that
+limit.
+
+amdgpu doesn't tell an unprivileged reader it drives an APU before kernel 7.0's `uma` folder, so the
+kind is inferred from which files the driver publishes, and Settings says when only the size of the
+GPU's own memory was left to guess by. New facts about a GPU go in optional fields of the memory
+report, never a new value in an existing literal, because older clients decode it too. Only NVIDIA
+graphics cards are proven on hardware; no unified machine is.
 
 ## Registered MCP and grants
 

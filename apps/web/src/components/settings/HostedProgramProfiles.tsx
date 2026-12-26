@@ -5,6 +5,7 @@ import {
   launchPartsText,
   launchValueToken,
   profileInstalled,
+  unifiedMemory,
 } from "@t3tools/client-runtime/state/hosted-programs";
 import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -20,6 +21,7 @@ import {
   type HostedProgramLaunchPreview,
   type HostedProgramLaunchValue,
   type HostedProgramGpu,
+  type HostedProgramGpuMemoryPart,
   type HostedProgramListing,
   type HostedProgramMemoryReport,
   type HostedProgramProfile,
@@ -243,6 +245,7 @@ export function HostedProgramProfiles(props: {
               onChanged={profiles.refresh}
               onDeleted={() => setShownId(null)}
               budget={budgetOf(memory, shown.profile)}
+              unified={memory !== null && unifiedMemory(memory)}
             />
           )}
         </SheetPopup>
@@ -814,6 +817,7 @@ function ProfileDetails(props: {
   readonly hostingOn: boolean;
   readonly setup: HostedBlenderSetupState | null;
   readonly budget: ProfileBudget | null;
+  readonly unified: boolean;
 }) {
   const { profile, launch, mcp } = props.listing;
   const learned = props.budget?.measured === true ? props.budget : null;
@@ -1061,6 +1065,13 @@ function ProfileDetails(props: {
               )}
             </>
           )}
+          {props.unified ? (
+            <span className="block text-muted-foreground">
+              <T>
+                The GPU shares this computer's memory, so RAM and GPU memory come out of one pool.
+              </T>
+            </span>
+          ) : null}
         </Fact>
         <Fact label={<T context="T3 Code test-launched the program">Tested</T>}>
           <TestedDetails environmentId={props.environmentId} listing={props.listing} />
@@ -1131,9 +1142,48 @@ function GpuUnreadable(props: {
   }
 }
 
+/** A size, with what is used of it where the driver says. */
+function MemoryUse(props: HostedProgramGpuMemoryPart) {
+  const total = formatBytes(props.totalBytes);
+  const used = props.usedBytes === undefined ? null : formatBytes(props.usedBytes);
+  return (
+    <span className="text-muted-foreground tabular-nums">
+      {used === null ? (
+        total
+      ) : (
+        <T>
+          <Var>{used}</Var> of <Var>{total}</Var> used
+        </T>
+      )}
+    </span>
+  );
+}
+
+/** What an integrated GPU draws on, on a unified machine whose driver says. */
+function SharedMemory(props: Pick<HostedProgramGpu, "reserved" | "borrowable">) {
+  return (
+    <span className="flex flex-col gap-0.5 text-muted-foreground">
+      <T>Integrated: shares the computer's memory</T>
+      {props.reserved === undefined ? null : (
+        <span className="flex flex-wrap gap-x-2">
+          <T>Reserved for the GPU:</T>
+          <MemoryUse {...props.reserved} />
+        </span>
+      )}
+      {props.borrowable === undefined ? null : (
+        <span className="flex flex-wrap gap-x-2">
+          <T>Most RAM it may borrow:</T>
+          <MemoryUse {...props.borrowable} />
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Each GPU opening a program is checked against, and what T3 Code can't read of it. */
 function GpuMemory(props: { readonly report: HostedProgramMemoryReport }) {
   const { report } = props;
+  const unified = unifiedMemory(report);
   return (
     <div className="mt-4 flex flex-col gap-2 text-sm">
       <h3 className="font-medium">
@@ -1158,21 +1208,19 @@ function GpuMemory(props: { readonly report: HostedProgramMemoryReport }) {
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <span>{gpu.name}</span>
                 {gpu.totalBytes === undefined ? null : (
-                  <span className="text-muted-foreground tabular-nums">
-                    {gpu.usedBytes === undefined ? (
-                      formatBytes(gpu.totalBytes)
-                    ) : (
-                      <T>
-                        <Var>{formatBytes(gpu.usedBytes)}</Var> of{" "}
-                        <Var>{formatBytes(gpu.totalBytes)}</Var> used
-                      </T>
-                    )}
-                  </span>
+                  <MemoryUse
+                    totalBytes={gpu.totalBytes}
+                    {...(gpu.usedBytes === undefined ? {} : { usedBytes: gpu.usedBytes })}
+                  />
                 )}
               </span>
-              <span className="text-muted-foreground">
-                <GpuSource gpu={gpu} />
-              </span>
+              {unified && (gpu.reserved ?? gpu.borrowable) !== undefined ? (
+                <SharedMemory {...gpu} />
+              ) : (
+                <span className="text-muted-foreground">
+                  <GpuSource gpu={gpu} />
+                </span>
+              )}
               {gpu.unreadable === undefined ? null : (
                 <span className="text-warning-foreground">
                   <GpuUnreadable reason={gpu.unreadable} driver={gpu.driver} />
@@ -1181,8 +1229,9 @@ function GpuMemory(props: { readonly report: HostedProgramMemoryReport }) {
               {gpu.note === undefined ? null : (
                 <span className="text-muted-foreground">
                   <T>
-                    AMD doesn't say which GPUs are integrated, so one with under 2 GB of its own
-                    memory counts as integrated, and one given more counts as a separate card.
+                    This GPU's driver doesn't say whether it's integrated, so T3 Code goes by its
+                    own memory. With under 2 GB it counts as integrated, with more as a separate
+                    card.
                   </T>
                 </span>
               )}

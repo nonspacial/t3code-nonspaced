@@ -3678,7 +3678,9 @@ const make = Effect.gen(function* () {
     const shortfall = yield* budgets.value.reserve({
       id,
       profile,
-      file: file ?? null,
+      file: yield* ProgramBudgets.learnedFileOf(file, yield* threadRoot(threadId)).pipe(
+        Effect.provideContext(lookupContext),
+      ),
       program: ProgramBudgets.programLabel(profile, file ?? null, { workingCopy }),
       holder: threadId,
     });

@@ -45,7 +45,7 @@ A run that fails counts only when it used more than the job's recent runs, as on
 
 Other commands, such as a program run by name or inline code, are budgeted at about half of memory every time. Give `t3 heavy-run` a `--mem`, or the `heavy_run` tool a `mem`; an agent's own `blender -b` can't take a size, so run it with `--python` and a script file, or through `heavy_run`. A `heavy_run` line with pipes, `&&`, redirects or variables is never measured either: pass `mem`, or run the script itself (`./x.sh`, `blender -b … --python x.py`).
 
-A run starts when free memory, less its budget, stays above a floor. The runs and programs already going count at what they use now; one that has only just started counts at its budget until its use is first read. The floor keeps T3 Code, hosted programs and your desktop responsive. It's 5% of the computer's memory (about 6 GB on a 128 GB computer). A run also starts when nothing else is running, even if it's larger than the free memory.
+A run starts when free memory, less its budget, stays above a floor. The runs and programs already going count at what they use now; one that has only just started counts at its budget until its use is first read. The floor keeps T3 Code, hosted programs and your desktop responsive. It's 5% of the computer's memory (about 6 GB on a 128 GB computer), or 10% [where the GPU shares that memory](#when-the-gpu-shares-the-computers-memory). A run also starts when nothing else is running, even if it's larger than the free memory.
 
 A run that has waited more than about 20 minutes goes first: newer runs wait behind it even if they would fit, so a large run isn't held up by a stream of small ones. Opening a program never waits behind it: a file that fits opens.
 
@@ -62,11 +62,24 @@ Opening a program is checked against the computer's memory, and its GPU memory w
 - **An agent's open** waits in the queue like a heavy run, and says who holds the memory. It opens once there's room. Quitting the program cancels an open that is still waiting.
 - **Your own open** never waits. When it doesn't fit, you're asked "Not enough memory: … Open anyway?"
 
-GPU memory counts as its own budget: an open waits or asks when what the card uses now plus what the file needs would take it past 90%. T3 Code reads NVIDIA cards with `nvidia-smi`, and AMD and Intel cards from the kernel. An integrated GPU's memory is system memory, so it's counted there. Settings › Hosted programs lists each GPU, how it's read, and what T3 Code can't read; where a GPU can't be read, only system memory counts.
+A graphics card's memory counts as its own budget: an open waits or asks when what the card uses now plus what the file needs would take it past 90%. T3 Code reads NVIDIA cards with `nvidia-smi`, and AMD and Intel cards from the kernel. Settings › Hosted programs lists each GPU, how it's read, and what T3 Code can't read; where a GPU can't be read, only system memory counts.
 
 An agent's open that waits keeps its place, and opens once there's room, if the agent may still open it then. Its wait ends if its thread is archived or deleted, or its session ends. Opening a file another thread already has open in a program, or a master already open, never waits.
 
 While a run waits, it says why and who holds the memory: each running run's holder, how much it uses, and roughly how long it has left, going by how long its last run took.
+
+## When the GPU shares the computer's memory
+
+Some computers have no graphics card, only a GPU that uses the computer's memory: Intel integrated graphics, AMD processors with built-in graphics such as Strix Halo and most handhelds, and NVIDIA's DGX Spark. There, T3 Code adds up the RAM and GPU memory a program needs and checks the total against free memory. A heavy run's use, and the budget learned from it, include the GPU memory it takes from RAM, but not what it holds in memory reserved for the GPU.
+
+- The floor is 10% of the computer's memory instead of 5%, because your desktop draws from the same memory as the GPU.
+- If the BIOS reserves a large part of the memory for the GPU, such as 96 of 128 GB, programs' GPU memory fills that part first. A reservation isn't counted as room when it's smaller than the most RAM the GPU may borrow, or the driver doesn't give that limit.
+- If an open would take the GPU past 90% of the most RAM it may borrow, T3 Code says GPU memory is short. Freeing other memory doesn't help then, so quit a program, or cancel a heavy run, that uses the GPU.
+- The limit on what heavy runs take together doesn't cover their GPU memory.
+
+Settings › Hosted programs shows how much is reserved for the GPU and the most RAM it may borrow, where the driver says. It also tells you when an AMD driver doesn't say whether its GPU is integrated and T3 Code had to guess. A computer that has a graphics card as well as integrated graphics is checked like any other with a card.
+
+We haven't proven this on real hardware of this kind yet, only on simulated machines.
 
 ## See the queue
 

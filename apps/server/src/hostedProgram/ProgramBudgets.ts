@@ -122,8 +122,6 @@ export class ProgramBudgets extends Context.Service<
 const KiB = 1024;
 // What an unmeasured program with no expected size is budgeted: a modest app, no GPU room.
 const DEFAULT_MEMORY_BYTES = 2 * 1024 ** 3;
-// Opening waits or asks once the program's card would pass this share of its memory.
-const GPU_SHARE = 0.9;
 // Settings lists every program's use, so it is sampled whether or not anyone watches.
 const SAMPLE_INTERVAL = Duration.seconds(5);
 const MAX_TREE = 512;
@@ -145,19 +143,21 @@ const runHolder = (run: HeavyRun): HostedProgramMemoryHolder => ({
   name: run.job,
   holder: run.holder,
   bytes: run.usedBytes ?? run.budgetBytes,
+  ...(run.gpuSharedBytes === undefined ? {} : { gpuBytes: run.gpuSharedBytes }),
 });
 
-const programHolder = (program: HeavyRunProgram): HostedProgramMemoryHolder => ({
-  kind: "program",
-  name: program.program,
-  holder: program.holder,
-  bytes: program.usedBytes ?? program.budgetBytes,
-  ...(program.gpuUsedBytes === undefined ? {} : { gpuBytes: program.gpuUsedBytes }),
-});
-
-/** Programs holding GPU memory, which is what a GPU-short open waits for. */
-const gpuHolders = (programs: ReadonlyArray<HeavyRunProgram>) =>
-  programs.filter((program) => (program.gpuUsedBytes ?? 0) > 0).map(programHolder);
+/** With `unified`, the memory it holds counts its GPU memory, which is RAM there. */
+const programHolder =
+  (unified: boolean) =>
+  (program: HeavyRunProgram): HostedProgramMemoryHolder => ({
+    kind: "program",
+    name: program.program,
+    holder: program.holder,
+    bytes:
+      (program.usedBytes ?? program.budgetBytes) +
+      (unified ? (program.gpuUsedBytes ?? program.gpuBudgetBytes ?? 0) : 0),
+    ...(program.gpuUsedBytes === undefined ? {} : { gpuBytes: program.gpuUsedBytes }),
+  });
 
 /** An agent's words for who holds what: `thread-9 (Blender (city.blend)) holds 3.1 GB`. */
 const holdsText = (holders: ReadonlyArray<HostedProgramMemoryHolder>, gpu: boolean) =>
@@ -178,19 +178,20 @@ const holdsText = (holders: ReadonlyArray<HostedProgramMemoryHolder>, gpu: boole
 const roomiestCard = (cards: ReadonlyArray<HostedProgramGpu>) => {
   const rooms = cards
     .filter((gpu) => !gpu.integrated && gpu.totalBytes !== undefined && gpu.usedBytes !== undefined)
-    .map((gpu) => Math.max(0, gpu.totalBytes! * GPU_SHARE - gpu.usedBytes!));
+    .map((gpu) => Math.max(0, gpu.totalBytes! * HeavyRunQueue.GPU_SHARE - gpu.usedBytes!));
   return rooms.length === 0 ? undefined : Math.max(...rooms);
 };
 
-/** Who holds what a refused open needs: GPU holders when only the GPU is short. */
+/** Who holds what an open needs: only those holding GPU memory when only the GPU is short. */
 const holdersOf = (
   short: "memory" | "gpuMemory",
   runs: ReadonlyArray<HeavyRun>,
   programs: ReadonlyArray<HeavyRunProgram>,
+  unified: boolean,
 ) =>
-  short === "gpuMemory"
-    ? gpuHolders(programs)
-    : [...runs.map(runHolder), ...programs.map(programHolder)];
+  [...runs.map(runHolder), ...programs.map(programHolder(unified))].filter(
+    (holder) => short === "memory" || (holder.gpuBytes ?? 0) > 0,
+  );
 
 export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
   readonly procRoot: string;
@@ -257,7 +258,12 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
         ? undefined
         : ({
             short: reservation.short,
-            holders: holdersOf(reservation.short, reservation.holders, reservation.programs),
+            holders: holdersOf(
+              reservation.short,
+              reservation.holders,
+              reservation.programs,
+              reservation.unified,
+            ),
           } satisfies ProgramShortfall);
     },
   );
@@ -290,6 +296,7 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
                 gpu ? "gpuMemory" : "memory",
                 event.holders,
                 event.programs,
+                event.unified === true,
               );
               // A program's open never waits behind an older run by age: it waits only for room.
               const text =
@@ -371,7 +378,17 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
     );
     const sampled = trees.filter((tree) => tree !== undefined);
     if (sampled.length === 0) return;
-    const gpu = yield* gpus.processes(sampled.flatMap((tree) => tree.pids));
+    const allPids = sampled.flatMap((tree) => tree.pids);
+    const shares = yield* gpus.unifiedProcesses(allPids);
+    const gpu =
+      shares === undefined
+        ? yield* gpus.processes(allPids)
+        : new Map(
+            [...shares].map(([pid, share]) => [
+              pid,
+              share === null ? null : share.reservedBytes + share.sharedBytes,
+            ]),
+          );
     for (const { entry, pids, memoryBytes } of sampled) {
       // One process the driver can't measure makes the program's use unknown, never smaller.
       // Unlisted is none; listed as null is unknown.
@@ -463,6 +480,23 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
 });
 
 export const layer = Layer.effect(ProgramBudgets, make({ procRoot: "/proc" }));
+
+/**
+ * `file` as a program opened on it learns its peaks: its real path, from a thread's `root` when
+ * relative. As given when it can't be found, which the open itself refuses; null without one.
+ */
+export const learnedFileOf = Effect.fn("ProgramBudgets.learnedFileOf")(function* (
+  file: string | null | undefined,
+  root: string | undefined,
+) {
+  if (!file) return null;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (root === undefined && !path.isAbsolute(file)) return file;
+  return yield* fileSystem
+    .realPath(root === undefined ? file : path.resolve(root, file))
+    .pipe(Effect.orElseSucceed(() => file));
+});
 
 /**
  * What a program's peaks are learned under: its profile, and the file it opens with any working

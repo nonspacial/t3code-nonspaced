@@ -19,6 +19,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import type * as GpuMemory from "../hostedProgram/gpuMemory.ts";
 import * as HeavyRunHost from "./HeavyRunHost.ts";
 import * as HeavyRunQueue from "./HeavyRunQueue.ts";
 import { HeavyRunState, jobKeyOf } from "./heavyRunState.ts";
@@ -52,6 +53,8 @@ class FakeMachine {
   launchGate: Deferred.Deferred<void> | undefined;
   /** Told when a launch reaches the gate, with the fiber that launches. */
   launching: Deferred.Deferred<Fiber.Fiber<unknown, unknown>> | undefined;
+  /** Its GPUs' reserved and borrowable memory on a unified machine; none beside a graphics card. */
+  unifiedGpus: GpuMemory.UnifiedGpus | undefined;
   /** Runs when the queue reads MemAvailable, to move memory between its reads. */
   onAvailableRead: () => void = () => {};
   readonly dead = new Set<number>();
@@ -69,6 +72,7 @@ class FakeMachine {
         this.onAvailableRead();
         return this.available;
       }),
+      unifiedGpus: Effect.sync(() => this.unifiedGpus),
       self: { pid, startTime: "boot" },
       isAlive: (process) => Effect.sync(() => !this.dead.has(process.pid)),
       isStopped: (process) => Effect.sync(() => this.stopped.has(process.pid)),
@@ -146,9 +150,14 @@ const settings = (stateDir: string): HeavyRunQueue.HeavyRunSettings => ({
   unmeasuredBytes: 64 * GiB,
 });
 
-const makeQueue = (machine: FakeMachine, stateDir: string, pid: number) =>
+const makeQueue = (
+  machine: FakeMachine,
+  stateDir: string,
+  pid: number,
+  chosen: HeavyRunQueue.HeavyRunSettings = settings(stateDir),
+) =>
   Layer.build(
-    HeavyRunQueue.layer(settings(stateDir)).pipe(
+    HeavyRunQueue.layer(chosen).pipe(
       Layer.provide(Layer.succeed(HeavyRunHost.HeavyRunHost, machine.host(pid))),
       Layer.provide(SecureRandom.layerWebCrypto),
     ),
@@ -2177,6 +2186,248 @@ describe("HeavyRunQueue hosted programs", () => {
         expect((yield* queue.status).programs).toMatchObject([
           { id: "p6", holder: "thread-6, thread-7" },
         ]);
+      }),
+    ),
+  );
+});
+
+/** A GPU's reservation and the RAM it may borrow, as [size, use] in GB; a use may be unknown. */
+type Part = readonly [totalGiB: number, usedGiB?: number];
+const apu = (reserved: Part | undefined, borrowable: Part | undefined) => {
+  const part = ([total, used]: Part) => ({
+    totalBytes: total * GiB,
+    ...(used === undefined ? {} : { usedBytes: used * GiB }),
+  });
+  return [
+    {
+      ...(reserved === undefined ? {} : { reserved: part(reserved) }),
+      ...(borrowable === undefined ? {} : { borrowable: part(borrowable) }),
+    },
+  ];
+};
+
+describe("HeavyRunQueue on a unified-memory machine", () => {
+  /** An open of a program, its RAM and GPU need in GB; no card's room is known there. */
+  const open = (id: string, [ram, gpu]: readonly [number, number]) => ({
+    id,
+    holder: `thread-${id}`,
+    program: `Blender (${id}.blend)`,
+    profile: "blender",
+    budgetBytes: ram * GiB,
+    gpu: Effect.succeed({ budgetBytes: gpu * GiB, room: undefined }),
+  });
+
+  // 40 GB free less the 20 GB floor leaves 20 GB, beside a program already read. `first` is an
+  // open reserved just before, so not in any reading yet.
+  // 100 less 80 used leaves 20 GB of a reservation; 90% of 10 less 2 used, 7 GB to borrow.
+  it.effect.each([
+    { what: "RAM and GPU together, to the floor", gpus: [], second: [12, 8], short: undefined },
+    { what: "RAM and GPU together, past it", gpus: [], second: [12, 9], short: "memory" },
+    { what: "a first's GPU share", gpus: [], first: [5, 3], second: [8, 4], short: undefined },
+    { what: "past a first's share", gpus: [], first: [5, 3], second: [8, 5], short: "memory" },
+    { what: "1 GB beyond a reservation", gpus: apu([100, 80], [16, 0]), second: [19, 21] },
+    { what: "1 GB too many", gpus: apu([100, 80], [16, 0]), second: [20, 21], short: "memory" },
+    // 16 + 6 is 2 GB past the 20, so 17 + 2 beside the first's 1.
+    { what: "its rest", gpus: apu([100, 80], [16, 0]), first: [1, 16], second: [17, 6] },
+    {
+      what: "past its rest",
+      gpus: apu([100, 80], [16, 0]),
+      first: [1, 16],
+      second: [18, 6],
+      short: "memory",
+    },
+    { what: "all of one as large as the limit", gpus: apu([10, 0], [10, 0]), second: [20, 10] },
+    { what: "a small reservation", gpus: apu([4, 0], [62, 0]), second: [16, 5], short: "memory" },
+    {
+      what: "a reservation with no known limit",
+      gpus: apu([100, 80], undefined),
+      second: [20, 1],
+      short: "memory",
+    },
+    {
+      what: "a reservation of unknown use",
+      gpus: apu([100], [16, 0]),
+      second: [20, 1],
+      short: "memory",
+    },
+    { what: "up to the limit", gpus: apu(undefined, [10, 2]), second: [1, 7] },
+    { what: "past the limit", gpus: apu(undefined, [10, 2]), second: [1, 8], short: "gpuMemory" },
+    { what: "the reservation, then the limit", gpus: apu([100, 80], [10, 2]), second: [1, 27] },
+    {
+      what: "past both",
+      gpus: apu([100, 80], [10, 2]),
+      second: [1, 28],
+      short: "gpuMemory",
+    },
+    {
+      what: "RAM before the limit",
+      gpus: apu(undefined, [10, 2]),
+      second: [20, 8],
+      short: "memory",
+    },
+    { what: "a limit of unknown use", gpus: apu(undefined, [10]), second: [1, 18] },
+    { what: "no GPU need past a full limit", gpus: apu(undefined, [10, 10]), second: [1, 0] },
+  ] as ReadonlyArray<{
+    readonly what: string;
+    readonly gpus: ReturnType<typeof apu>;
+    readonly first?: readonly [number, number];
+    readonly second: readonly [number, number];
+    readonly short?: "memory" | "gpuMemory" | undefined;
+  }>)("decides an open by one pool: $what", ({ gpus, first, second, short }) =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.available = 40 * GiB;
+        machine.unifiedGpus = gpus;
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const { gpu: _gpu, ...held } = open("held", [30, 30]);
+        const hold = yield* queue.holdProgram({ ...held, gpuBudgetBytes: 30 * GiB });
+        yield* hold.report({ usedBytes: GiB, gpuUsedBytes: GiB });
+        if (first !== undefined) {
+          expect(yield* queue.reserveProgram(open("first", first))).toEqual({ reserved: true });
+        }
+        expect(yield* queue.reserveProgram(open("second", second))).toMatchObject(
+          short === undefined ? { reserved: true } : { reserved: false, short },
+        );
+      }),
+    ),
+  );
+
+  it.effect("goes ahead with nothing of T3's to wait for, in memory or on the GPU", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.available = 21 * GiB;
+        machine.unifiedGpus = apu(undefined, [10, 10]);
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        expect(yield* queue.reserveProgram(open("a", [50, 50]))).toEqual({ reserved: true });
+        yield* queue.unreserveProgram("a");
+        // One that uses no GPU holds RAM only: it can't free what the GPU borrows.
+        const { gpu: _gpu, ...held } = open("held", [1, 0]);
+        const hold = yield* queue.holdProgram(held);
+        yield* hold.report({ usedBytes: GiB, gpuUsedBytes: 0 });
+        machine.available = 100 * GiB;
+        expect(yield* queue.reserveProgram(open("b", [1, 8]))).toEqual({ reserved: true });
+        yield* queue.unreserveProgram("b");
+
+        // 14 of 16 borrowed leaves 0.4 GB below 90%: only a run that holds some is waited for.
+        machine.unifiedGpus = apu(undefined, [16, 14]);
+        const render = yield* start(queue, job("A", "render", 15 * GiB));
+        expect(yield* render.next).toMatchObject({ type: "started" });
+        machine.run("render").memory = { populated: true, unreclaimable: 15 * GiB, gpuShared: 0 };
+        expect(yield* queue.reserveProgram(open("c", [1, 2]))).toEqual({ reserved: true });
+        yield* queue.unreserveProgram("c");
+        machine.run("render").memory = {
+          populated: true,
+          unreclaimable: 15 * GiB,
+          gpuShared: 14 * GiB,
+        };
+        expect(yield* queue.reserveProgram(open("d", [1, 2]))).toMatchObject({
+          reserved: false,
+          short: "gpuMemory",
+          holders: [{ holder: "A", usedBytes: 15 * GiB, gpuSharedBytes: 14 * GiB }],
+        });
+      }),
+    ),
+  );
+
+  it.effect("has runs and an agent's open wait for the whole need, saying how much", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.available = 40 * GiB;
+        machine.unifiedGpus = [];
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const { gpu: _gpu, ...held } = open("held", [5, 3]);
+        yield* queue.holdProgram({ ...held, gpuBudgetBytes: 3 * GiB });
+        // 40 free, less the 5 + 3 of a program not read yet and the 20 floor: 12 spare.
+        const run = yield* start(queue, job("A", "job-a", 13 * GiB));
+        expect(yield* run.next).toMatchObject({ type: "waiting", spareBytes: 12 * GiB });
+
+        const events =
+          yield* Queue.unbounded<Extract<HeavyRunQueue.HeavyRunProgress, { type: "waiting" }>>();
+        const opening = yield* queue
+          .admitProgram(open("b", [10, 5]), (event) =>
+            Queue.offer(events, event).pipe(Effect.asVoid),
+          )
+          .pipe(Effect.scoped, Effect.forkScoped);
+        const waiting = yield* Queue.take(events);
+        expect(waiting).toMatchObject({ reason: "memory", budgetBytes: 15 * GiB });
+        const text = HeavyRunQueue.describeWaiting(waiting, Date.parse(waiting.programs[0]!.since));
+        expect(text).toContain("needs 15.0 GB, and 12.0 GB is spare above the 20.0 GB floor");
+        expect(text).toContain("counted at its 8.0 GB budget until its use is read");
+        expect(
+          (yield* queue.status).waiting.map((waits) => [waits.holder, waits.budgetBytes]),
+        ).toEqual([
+          ["A", 13 * GiB],
+          ["thread-b", 15 * GiB],
+        ]);
+
+        yield* queue.cancel((yield* queue.status).waiting[0]!.id);
+        machine.available = 43 * GiB;
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* Fiber.join(opening)).toBe("admitted");
+      }),
+    ),
+  );
+
+  it.effect("says an open past the borrowing limit is short of what the GPU may borrow", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.unifiedGpus = apu(undefined, [10, 2]);
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        expect(yield* queue.reserveProgram(open("a", [1, 3]))).toEqual({ reserved: true });
+        const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
+        yield* queue
+          .admitProgram(open("b", [1, 5]), (event) =>
+            Queue.offer(events, event).pipe(Effect.asVoid),
+          )
+          .pipe(Effect.scoped, Effect.forkScoped);
+        // 90% of 10 less 2 used and the first's 3 leaves 4.
+        expect(yield* Queue.take(events)).toMatchObject({
+          reason: "gpuMemory",
+          detail:
+            "needs 5.0 GB of GPU memory, and 4.0 GB is spare below 90% of the memory the GPU may borrow",
+        });
+        // A run asks nothing of the GPU, so its limit never holds one back.
+        const run = yield* start(queue, job("A", "job-a", 10 * GiB));
+        expect(yield* run.next).toMatchObject({ type: "started" });
+      }),
+    ),
+  );
+
+  // 125 GB of RAM: 10% is 12.5 GB, 5% is 6.25 GB. A unified machine whose sizes can't be read,
+  // now or ever, is still one.
+  it.effect.each([
+    { what: "a graphics card", gpus: undefined, floorGiB: 6.25, short: undefined },
+    { what: "one pool", gpus: apu([0.5, 0], [62, 0]), floorGiB: 12.5, short: "memory" },
+    { what: "one pool that can't be read", gpus: [], floorGiB: 12.5, short: "memory" },
+  ] as const)("keeps the floor of a machine with $what, and says so", (machineKind) =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.available = 20 * GiB;
+        machine.unifiedGpus = machineKind.gpus;
+        const queue = yield* makeQueue(machine, stateDir, 1001, { stateDir });
+        const { gpu: _gpu, ...held } = open("held", [1, 0]);
+        const hold = yield* queue.holdProgram(held);
+        yield* hold.report({ usedBytes: GiB });
+        // 20 - 8 = 12, between the two.
+        expect(yield* queue.reserveProgram(open("a", [8, 0]))).toMatchObject(
+          machineKind.short === undefined
+            ? { reserved: true }
+            : { reserved: false, short: machineKind.short },
+        );
+        expect((yield* queue.status).floorBytes).toBe(machineKind.floorGiB * GiB);
+        const run = yield* start(queue, job("A", "job-a", 19 * GiB));
+        expect(yield* run.next).toMatchObject({
+          type: "waiting",
+          floorBytes: machineKind.floorGiB * GiB,
+        });
+        machine.scopes = false;
+        const direct = yield* makeQueue(machine, stateDir, 2002, { stateDir });
+        expect((yield* direct.status).floorBytes).toBe(machineKind.floorGiB * GiB);
       }),
     ),
   );

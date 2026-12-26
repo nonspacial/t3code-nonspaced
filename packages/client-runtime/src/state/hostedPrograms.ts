@@ -24,6 +24,7 @@ import {
   type HostedProgramLaunchPart,
   type HostedProgramLaunchPreview,
   type HostedProgramLaunchValue,
+  type HostedProgramMemoryReport,
 } from "@t3tools/contracts/hostedProgram";
 import * as Schema from "effect/Schema";
 
@@ -411,6 +412,10 @@ export const profileInstalled = (
     : listing.program === undefined
       ? "missing"
       : "ok";
+
+/** The server's only GPUs are integrated, so programs' RAM and GPU memory come out of one pool. */
+export const unifiedMemory = (report: HostedProgramMemoryReport): boolean =>
+  report.gpus.length > 0 && report.gpus.every((gpu) => gpu.integrated);
 
 /**
  * Whether a client offers to open the profile: confirmed, and its program found here. Blender is
