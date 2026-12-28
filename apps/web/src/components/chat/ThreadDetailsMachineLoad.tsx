@@ -18,7 +18,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useGT, plural, part } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";
 
-import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";
+import { isPageInView, subscribePageInView } from "../../lib/documentActivity";
 import { formatBytes } from "../../lib/formatBytes";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "../../lib/utils";
@@ -31,8 +31,6 @@ import { toneFillClass, UsageRow, type UsageTone } from "./ThreadDetailsUsage";
 const IDLE_HOST_RESOURCES_ATOM = Atom.make(
   AsyncResult.initial<HostResourcesSnapshot, never>(),
 ).pipe(Atom.withLabel("thread-details:machine-load:idle"));
-
-const readServerDocumentVisible = () => true;
 
 const toneOf = (level: HostPressureLevel | undefined): UsageTone =>
   level === "severe" ? "error" : level === "elevated" ? "warning" : null;
@@ -221,14 +219,12 @@ export function ThreadDetailsMachineLoad({
   const gt = useGT();
   const splitLines = useSplitLines();
   const hiddenThread = use(HiddenThreadContext);
-  // A pop-out's own window, which can be hidden while the main one shows.
   const view = useOwnerWindow();
-  const documentVisible = useSyncExternalStore(
-    (onStoreChange) => subscribeDocumentActivity(onStoreChange, view),
-    () => getDocumentActivity(view).visible,
-    readServerDocumentVisible,
+  const inView = useSyncExternalStore(
+    (listener) => subscribePageInView(listener, view),
+    () => isPageInView(view),
   );
-  const pollingActive = !hiddenThread && documentVisible;
+  const pollingActive = !hiddenThread && inView;
   const result = useAtomValue(
     pollingActive
       ? serverEnvironment.liveHostResources({ environmentId, input: { threadId } })
