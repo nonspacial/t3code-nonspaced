@@ -53,6 +53,7 @@ vi.mock("../state/queries", async (original) => {
     ...actual,
     useProjectPathSearch: ((
       target: {
+        environmentId: string;
         cwd: string;
         query: string;
         kind?: string;
@@ -84,9 +85,10 @@ vi.mock("../state/queries", async (original) => {
             !entities.searchByExtension ||
             kept.some((extension) => entry.path.toLowerCase().endsWith(extension.toLowerCase()))),
       );
+      const searched = { isPending: false, searchedTarget: target };
       return valid(input)
-        ? { entries, error: null, isPending: false, searchedQuery: input.query }
-        : { entries: [], error: "Schema validation failed", isPending: false, searchedQuery: "" };
+        ? { ...searched, entries, error: null, searchedQuery: input.query }
+        : { ...searched, entries: [], error: "Schema validation failed", searchedQuery: "" };
     }) as never,
   };
 });

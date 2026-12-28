@@ -928,7 +928,6 @@ describe("ChatMarkdown workspace file opens", () => {
         scratchThread,
         "/repo-a/packages/state/filesystem.ts",
         undefined,
-        undefined,
       ),
     );
   });
@@ -954,7 +953,7 @@ describe("ChatMarkdown workspace file opens", () => {
     await act(async () => screen.container.querySelector("a")!.click());
 
     await vi.waitFor(() => expect(openFile).toHaveBeenCalledOnce());
-    expect(openFile.mock.lastCall?.slice(1)).toEqual(["/scratch/side/example.txt", 10, undefined]);
+    expect(openFile.mock.lastCall?.slice(1)).toEqual(["/scratch/side/example.txt", 10]);
 
     contextMenuChoice.value = "open-file";
     await act(async () =>
@@ -989,8 +988,8 @@ describe("ChatMarkdown workspace file opens", () => {
     }
 
     expect(opened).toEqual([
-      ["/child/src/newFile.ts", 12, undefined],
-      ["/child/src/newFile.ts", undefined, undefined],
+      ["/child/src/newFile.ts", 12],
+      ["/child/src/newFile.ts", undefined],
     ]);
     expect(workspaceSearch).not.toHaveBeenCalled();
   });
@@ -1083,6 +1082,23 @@ describe("ChatMarkdown model mentions", () => {
     expect(buttonsLabelled(paragraph, "Model GPT-6.1. Show details")).toHaveLength(1);
     expect(buttonsLabelled(cell, "Model GPT-6.1. Show details")).toHaveLength(1);
     expect(cell.textContent).not.toContain("model:codex/gpt-6.1");
+  });
+
+  it("renders a model in curly quotes or before ’s as a chip and keeps the punctuation", async () => {
+    setup();
+    await using screen = await renderText(
+      "Ask “model:codex/gpt-6.1” for model:codex/gpt-6.1’s view.",
+      {
+        environmentId: EnvironmentId.make("models"),
+      },
+    );
+
+    const paragraph = screen.container.querySelector("p")!;
+    await vi.waitFor(() =>
+      expect(buttonsLabelled(paragraph, "Model GPT-6.1. Show details")).toHaveLength(2),
+    );
+    expect(paragraph.textContent).toMatch(/^Ask “.*” for .*’s view\.$/);
+    expect(paragraph.textContent).not.toContain("model:");
   });
 
   it("reclassifies chips only when the skills change, not on every renderer update", async () => {
