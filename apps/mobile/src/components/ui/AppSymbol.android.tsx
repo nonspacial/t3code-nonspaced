@@ -35,7 +35,6 @@ import IconBellRinging from "@tabler/icons-react-native/IconBellRinging";
 import IconBolt from "@tabler/icons-react-native/IconBolt";
 import IconBox from "@tabler/icons-react-native/IconBox";
 import IconMusic from "@tabler/icons-react-native/IconMusic";
-import IconPower from "@tabler/icons-react-native/IconPower";
 import IconRuler from "@tabler/icons-react-native/IconRuler";
 import IconBrain from "@tabler/icons-react-native/IconBrain";
 import IconCamera from "@tabler/icons-react-native/IconCamera";
@@ -119,6 +118,7 @@ import IconPencil from "@tabler/icons-react-native/IconPencil";
 import IconPlug from "@tabler/icons-react-native/IconPlug";
 import IconPhoto from "@tabler/icons-react-native/IconPhoto";
 import IconPin from "@tabler/icons-react-native/IconPin";
+import IconPower from "@tabler/icons-react-native/IconPower";
 import IconPinnedOff from "@tabler/icons-react-native/IconPinnedOff";
 import IconPlayerPause from "@tabler/icons-react-native/IconPlayerPause";
 import IconPlayerPauseFilled from "@tabler/icons-react-native/IconPlayerPauseFilled";
@@ -227,7 +227,6 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   cube: IconBox,
   macwindow: IconAppWindow,
   "music.note": IconMusic,
-  power: IconPower,
   ruler: IconRuler,
   "chevron.down": IconChevronDown,
   "character.cursor.ibeam": IconCursorText,
@@ -290,6 +289,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   photo: IconPhoto,
   pin: IconPin,
   "pin.slash": IconPinnedOff,
+  power: IconPower,
   play: IconPlayerPlay,
   "play.fill": IconPlayerPlayFilled,
   pause: IconPlayerPause,

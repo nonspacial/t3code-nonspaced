@@ -61,6 +61,8 @@ anything.
 - [15 · Testing](./internals/15_testing.md)
 - [16 · Performance regression checks](./internals/16_performance-regressions.md)
 - [17 · Scripts](./internals/17_scripts.md)
+- [18 · Client parity](./internals/18_client-parity.md)
+- [18 · Hosted programs](./internals/18_hosted-programs.md)
 
 ### Runbooks
 
