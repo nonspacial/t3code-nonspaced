@@ -191,6 +191,10 @@ const browserTestProject = {
         pointerMove: async ({ page }, x: number, y: number) => {
           await page.mouse.move(x, y);
         },
+        // userEvent.wheel moves to its target first; this scrolls whatever is under the mouse.
+        pointerWheel: async ({ page }, deltaY: number) => {
+          await page.mouse.wheel(0, deltaY);
+        },
       },
     },
   },

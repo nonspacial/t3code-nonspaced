@@ -11,6 +11,8 @@ declare module "vite-plus/test/browser" {
     pointerUp: (button?: "left" | "middle" | "right") => Promise<void>;
     /** Defined in vite.config.ts. Moves the mouse to a point of the page, as real input. */
     pointerMove: (x: number, y: number) => Promise<void>;
+    /** Defined in vite.config.ts. Turns the wheel where the mouse is. */
+    pointerWheel: (deltaY: number) => Promise<void>;
   }
 }
 
