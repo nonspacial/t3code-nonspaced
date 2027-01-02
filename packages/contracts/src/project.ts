@@ -122,9 +122,10 @@ const ProjectMonogramIcon = Schema.Struct({
   text: ProjectMonogramText,
   color: ProjectIconColor,
 });
+// Keep in sync with PROJECT_FAVICON_EXTENSIONS in @t3tools/shared/projectFavicon.
 export const ProjectFaviconPath = NonBlankString.check(
   Schema.isMaxLength(1024),
-  Schema.isPattern(/\.(?:avif|gif|icns|ico|jpe?g|png|svg|webp)$/i),
+  Schema.isPattern(/\.(?:apng|avif|bmp|gif|heic|heif|icns|ico|jfif|jpe?g|png|svg|tiff?|webp)$/i),
 );
 export type ProjectFaviconPath = typeof ProjectFaviconPath.Type;
 
@@ -283,7 +284,7 @@ export type ProjectEntryKind = typeof ProjectEntryKind.Type;
 const SearchExtension = Schema.String.check(Schema.isPattern(/^\.[A-Za-z0-9]{1,16}$/));
 
 export const ProjectSearchEntriesInput = Schema.Struct({
-  cwd: TrimmedNonEmptyString,
+  cwd: NonBlankString,
   query: TrimmedString.check(Schema.isMaxLength(256)),
   limit: PositiveInt.check(Schema.isLessThanOrEqualTo(PROJECT_SEARCH_ENTRIES_MAX_LIMIT)),
   kind: Schema.optional(ProjectEntryKind),
@@ -310,7 +311,7 @@ export const ProjectSearchEntriesResult = Schema.Struct({
 export type ProjectSearchEntriesResult = typeof ProjectSearchEntriesResult.Type;
 
 export const ProjectSearchContentsInput = Schema.Struct({
-  cwd: TrimmedNonEmptyString,
+  cwd: NonBlankString,
   // Preserve whitespace because it is significant in content queries.
   query: Schema.String.check(
     Schema.isNonEmpty(),
@@ -359,7 +360,7 @@ export type ProjectListEntriesResult = typeof ProjectListEntriesResult.Type;
 // Untracked files git ignores. Wholly ignored folders such as `node_modules`
 // are left out, so the list stays small enough to pick from.
 export const ProjectListIgnoredFilesInput = Schema.Struct({
-  cwd: TrimmedNonEmptyString,
+  cwd: NonBlankString,
   /** Case-insensitive path substring, applied before the listing cap. */
   query: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(256))),
 });
@@ -405,11 +406,11 @@ function decodedProjectErrorMessage(props: object): string | undefined {
 export class ProjectSearchEntriesError extends Schema.TaggedError<ProjectSearchEntriesError>()(
   "ProjectSearchEntriesError",
   {
-    cwd: Schema.optional(TrimmedNonEmptyString),
+    cwd: Schema.optional(NonBlankString),
     queryLength: Schema.optional(NonNegativeInt),
     limit: Schema.optional(PositiveInt),
     failure: Schema.optional(ProjectEntriesFailure),
-    normalizedCwd: Schema.optional(TrimmedNonEmptyString),
+    normalizedCwd: Schema.optional(NonBlankString),
     timeout: Schema.optional(TrimmedNonEmptyString),
     detail: Schema.optional(TrimmedNonEmptyString),
     message: TrimmedNonEmptyString,
@@ -436,11 +437,11 @@ export class ProjectSearchEntriesError extends Schema.TaggedError<ProjectSearchE
 export class ProjectSearchContentsError extends Schema.TaggedError<ProjectSearchContentsError>()(
   "ProjectSearchContentsError",
   {
-    cwd: Schema.optional(TrimmedNonEmptyString),
+    cwd: Schema.optional(NonBlankString),
     queryLength: Schema.optional(NonNegativeInt),
     limit: Schema.optional(PositiveInt),
     failure: Schema.optional(ProjectEntriesFailure),
-    normalizedCwd: Schema.optional(TrimmedNonEmptyString),
+    normalizedCwd: Schema.optional(NonBlankString),
     timeout: Schema.optional(TrimmedNonEmptyString),
     detail: Schema.optional(TrimmedNonEmptyString),
     message: TrimmedNonEmptyString,
@@ -487,7 +488,7 @@ export class ProjectListEntriesError extends Schema.TaggedError<ProjectListEntri
 }
 
 export const ProjectReadFileInput = Schema.Struct({
-  cwd: TrimmedNonEmptyString,
+  cwd: NonBlankString,
   // Workspace-relative or absolute host path; only workspace-relative paths are writable.
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
   // Optional files can be absent without failing the read.
@@ -546,11 +547,11 @@ type ProjectFileFailureContext = {
 export class ProjectReadFileError extends Schema.TaggedError<ProjectReadFileError>()(
   "ProjectReadFileError",
   {
-    cwd: Schema.optional(TrimmedNonEmptyString),
+    cwd: Schema.optional(NonBlankString),
     relativePath: Schema.optional(Schema.NonEmptyString),
     failure: Schema.optional(ProjectFileFailure),
     resolvedPath: Schema.optional(Schema.NonEmptyString),
-    resolvedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
+    resolvedWorkspaceRoot: Schema.optional(NonBlankString),
     operation: Schema.optional(ProjectFileOperation),
     operationPath: Schema.optional(Schema.NonEmptyString),
     message: TrimmedNonEmptyString,
@@ -569,7 +570,7 @@ export class ProjectReadFileError extends Schema.TaggedError<ProjectReadFileErro
 }
 
 export const ProjectWriteFileInput = Schema.Struct({
-  cwd: TrimmedNonEmptyString,
+  cwd: NonBlankString,
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
   contents: Schema.String,
   // The contents are exact bytes, as a read with this encoding returns them.
@@ -593,6 +594,8 @@ export type ProjectEnsureScratchResult = typeof ProjectEnsureScratchResult.Type;
 
 export const ProjectCreateNewInput = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  /** The client previews `newProjectDestination`. Without it the project goes in `newProjectsRoot`. */
+  useProjectsFolder: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectCreateNewInput = typeof ProjectCreateNewInput.Type;
 
@@ -617,11 +620,11 @@ export type ProjectCreateFromThreadResult = typeof ProjectCreateFromThreadResult
 export class ProjectWriteFileError extends Schema.TaggedError<ProjectWriteFileError>()(
   "ProjectWriteFileError",
   {
-    cwd: Schema.optional(TrimmedNonEmptyString),
+    cwd: Schema.optional(NonBlankString),
     relativePath: Schema.optional(Schema.NonEmptyString),
     failure: Schema.optional(ProjectFileFailure),
     resolvedPath: Schema.optional(Schema.NonEmptyString),
-    resolvedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
+    resolvedWorkspaceRoot: Schema.optional(NonBlankString),
     operation: Schema.optional(ProjectFileOperation),
     operationPath: Schema.optional(Schema.NonEmptyString),
     message: TrimmedNonEmptyString,

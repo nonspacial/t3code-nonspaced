@@ -21,6 +21,8 @@ export interface T3CodeToolAvailability {
   readonly hostedBlender?: boolean;
   readonly nativeSubagents?: boolean;
   readonly homeWidgets?: boolean;
+  /** Its brief comes with its messages, so it gets none of the general sections. */
+  readonly captain?: boolean;
 }
 
 const normalizeAvailability = (
@@ -66,22 +68,30 @@ export function buildCodexAdditionalContext(
   toolsAvailable: boolean | T3CodeToolAvailability = true,
 ): Record<string, V2AdditionalContextEntry> {
   const availability = normalizeAvailability(toolsAvailable);
-  const tools = toolInstructions(availability);
+  const captain = availability.captain === true;
+  const tools = captain ? "" : toolInstructions(availability);
   const hostedBlender = availability.hostedBlender === true;
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...Object.fromEntries(
-      t3CodeOrchestrationSections(availability.nativeSubagents, {
-        themeRouting: true,
-        widgetRouting: availability.homeWidgets === true,
-      }).map((section, index) => [
+      (captain
+        ? []
+        : t3CodeOrchestrationSections(availability.nativeSubagents, {
+            themeRouting: true,
+            widgetRouting: availability.homeWidgets === true,
+          })
+      ).map((section, index) => [
         `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
         { kind: "application" as const, value: section },
       ]),
     ),
     t3_code_runtime: {
       kind: "application",
-      value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
+      value: buildRuntimeInstructions({
+        harness: "Codex",
+        ...runtime,
+        pullRequestLinking: !captain,
+      }),
     },
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
     // Entries of their own: with the browser and device text they would pass the per-entry cap.

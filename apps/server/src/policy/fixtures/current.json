@@ -18,6 +18,7 @@
     "blenderPath": { "value": "", "locked": true },
     "branchNameInstructions": { "value": "", "locked": true },
     "branchNamePrefix": { "value": "corp", "locked": false },
+    "captainsEnabled": { "value": false, "locked": true },
     "branchNamingMode": { "value": "static", "locked": true },
     "cloudSpeechCredentials": {
       "value": { "openai": "", "xai": "", "openrouter": "", "elevenlabs": "" },
@@ -62,6 +63,7 @@
     "guestSharingEnabled": { "value": false, "locked": true },
     "hiddenThreadTags": { "value": [], "locked": true },
     "hideTaggedThreads": { "value": false, "locked": true },
+    "holdPhoneAlertsAtComputer": { "value": false, "locked": true },
     "hostedBlenderAllowAgents": { "value": false, "locked": true },
     "hostedBlenderEnabled": { "value": false, "locked": true },
     "hostedBlenderTimeline": { "value": true, "locked": true },
