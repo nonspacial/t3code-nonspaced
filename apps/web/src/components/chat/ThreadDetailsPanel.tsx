@@ -357,7 +357,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <ThreadDetailsContext usage={props.usage.contextWindow} />
             ) : null,
           machineLoad: visible.machineLoad ? (
+            // Keyed so one machine's or thread's last sample never shows for another.
             <ThreadDetailsMachineLoad
+              key={`${props.environmentId}:${props.threadId}`}
               environmentId={props.environmentId}
               threadId={props.threadId}
             />

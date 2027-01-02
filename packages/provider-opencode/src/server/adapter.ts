@@ -67,9 +67,9 @@ import * as Stream from "effect/Stream";
 
 import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import {
   structuralProtocolMethod,
@@ -469,6 +469,7 @@ interface ActiveOpenCodeTurn {
   stoppedAwaitingApproval?: Set<string>;
   mcpServerNames?: ReadonlyArray<string>;
   providerTurn: OrchestrationV2ProviderTurn;
+  reportedModel: string | undefined;
   // The last running text or reasoning node sent; deltas repeat it until the part completes.
   lastRunningTextNode: string | null;
   nextItemOrdinal: number;
@@ -1359,8 +1360,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
 
         const mcpSession = yield* mcpSessions.read(input.threadId);
         const hasT3Mcp = mcpSession !== undefined && !connection.external;
+        const captain = McpProviderSession.isCaptainSession(mcpSession);
         const orchestrationSystemPrompt = t3OrchestrationSystemPrompt(
-          hasT3Mcp,
+          hasT3Mcp && !captain,
           mcpSession?.capabilities?.has("device") === true,
           mcpSession?.capabilities?.has("preview") === true,
         );
@@ -1659,6 +1661,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             status,
             completedAt,
             ...(promptDropped ? { promptDropped: true } : {}),
+            ...(completedAt === null || turn.reportedModel === undefined
+              ? {}
+              : { model: turn.reportedModel }),
             ...(completedAt === null
               ? {}
               : {
@@ -3106,6 +3111,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             toolNamesByCallId: new Map(),
             openTools: new Map(),
             providerTurn,
+            reportedModel: undefined,
             lastRunningTextNode: null,
             nextItemOrdinal: 1,
             nativeUserMessageId: message.id,
@@ -3265,8 +3271,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           const message = event.properties.info;
           state.messageRoles.set(message.id, message.role);
           if (message.role === "assistant") {
-            const usage = state.activeTurn?.usage;
-            if (usage === undefined) return;
+            const activeTurn = state.activeTurn;
+            if (activeTurn === null) return;
+            const usage = activeTurn.usage;
             const prior = usage.assistantOwnershipByMessageId.get(message.id);
             const ownership =
               prior !== undefined && prior !== "unknown"
@@ -3277,6 +3284,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                     ? "owned"
                     : "other";
             usage.assistantOwnershipByMessageId.set(message.id, ownership);
+            if (ownership === "owned") {
+              activeTurn.reportedModel = `${message.providerID}/${message.modelID}`;
+            }
             if (ownership !== "unknown") {
               const steps = usage.unresolvedStepsByMessageId.get(message.id);
               if (ownership === "owned") {
@@ -3285,8 +3295,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 }
               }
               usage.unresolvedStepsByMessageId.delete(message.id);
-              if (ownership === "owned" && steps !== undefined && state.activeTurn !== null) {
-                yield* reportRunningUsage(state, state.activeTurn);
+              if (ownership === "owned" && steps !== undefined) {
+                yield* reportRunningUsage(state, activeTurn);
               }
             }
             return;
@@ -4159,6 +4169,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               reasoningEffort: variant,
               agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
               runtimePolicy: turn.runtimePolicy,
+              pullRequestLinking: !captain,
             }),
           ]
             .filter(Boolean)
@@ -4921,6 +4932,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           driver: OPENCODE_PROVIDER,
           providerSessionId: input.providerSessionId,
           providerSession: sessionEntity,
+          ...(connection.external || connection.exitCode === null
+            ? {}
+            : { processExit: Effect.asVoid(connection.exitCode) }),
           events: Stream.fromEffectRepeat(Queue.take(events)),
           hasPendingBackgroundWork: Effect.sync(
             () =>
@@ -5131,6 +5145,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 toolNamesByCallId: new Map(),
                 openTools: new Map(),
                 providerTurn,
+                reportedModel: undefined,
                 lastRunningTextNode: null,
                 nextItemOrdinal: turnInput.providerTurnOrdinal * 100 + 1,
                 nativeUserMessageId: null,

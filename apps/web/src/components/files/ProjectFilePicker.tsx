@@ -9,6 +9,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import { useActiveProjectTarget, type ActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 import { useDelayedStatus } from "~/hooks/useDelayedStatus";
 import { useTheme } from "~/hooks/useTheme";
+import { closeMobileSidebar } from "~/mobileSidebar";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
@@ -174,6 +175,7 @@ function OpenProjectFilePicker(
   // The old host's extension query highlights nothing the person typed.
   const hasMatchedQuery = /\S/.test(result.matchedQuery) && (!oldHost || /\S/.test(query));
   const openIn = (relativePath: string) => {
+    closeMobileSidebar();
     if (program === undefined)
       return useRightPanelStore.getState().openFile(target.threadRef, relativePath);
     requestProgramOpen(
